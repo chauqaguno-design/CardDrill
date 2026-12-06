@@ -1,5 +1,5 @@
 import { describe,it,expect,beforeEach } from 'vitest'
-import { searchCards,findSimilarCard,computeDeckStats,applyReviewOutcome,parseJudgeResponse,parseDistillResponse,parseDiagnoseResponse,renderSafeMarkdown,buildJudgePrompt,buildProjectFromResumePrompt,encodeMonoWav,uint8ToBase64,formatCliError } from '../../src/core'
+import { searchCards,retrieveRelevantCards,findSimilarCard,computeDeckStats,applyReviewOutcome,parseJudgeResponse,parseDistillResponse,parseDiagnoseResponse,renderSafeMarkdown,buildJudgePrompt,buildProjectFromResumePrompt,buildTutorPrompt,parseTutorResponse,buildQaPrompt,parseQaResponse,encodeMonoWav,uint8ToBase64,formatCliError } from '../../src/core'
 import type { Card } from '../../src/core'
 import { WebBridge,createDefaultProgressStore,exportBackupJson,importBackupJson } from '../../src/bridge'
 const c:Card={id:'java-19',title:'ConcurrentHashMap 如何实现并发安全？',pillar:'bagu',section:'八股',category:'Java',chain:'ConcurrentHashMap',freq:3,tags:['CAS'],rubric:['空桶 CAS','锁桶头'],answer:'volatile 可见性',sourcePath:'cards/java.md',orderInFile:0}
@@ -80,6 +80,35 @@ describe('Search, statistics and CLI protocol',()=>{
     expect(parsed.deliveryFeedback).toContain('停顿')
     expect(formatCliError('Please set an Auth method (code: 41)','gemini')).toContain('Google 账号登录')
     expect(buildProjectFromResumePrompt('项目考官','OrderWeave','订单系统','负责高并发秒杀')).toContain('OrderWeave')
+  })
+  it('retrieves relevant local cards for RAG Q&A and validates tutor / Q&A JSON contracts',()=>{
+    const mvcc:Card={...c,id:'mysql-05',title:'MySQL MVCC 与 ReadView 如何解决幻读？',category:'1.2 MySQL',chain:'MVCC',tags:['InnoDB','MVCC'],rubric:['ReadView 四个字段','undo log 版本链','间隙锁防止当前读幻读'],answer:'快照读用 MVCC，当前读靠临键锁。'}
+    const hits=retrieveRelevantCards([c,lc,mvcc],'MVCC 和间隙锁怎么解决幻读的？',{limit:2})
+    expect(hits[0].card.id).toBe('mysql-05')
+    expect(hits[0].score).toBeGreaterThan(10)
+
+    const tutorPrompt=buildTutorPrompt('费曼教练',mvcc,[])
+    expect(tutorPrompt).toContain('core_steps')
+    const lesson=parseTutorResponse(JSON.stringify({
+      analogy:'把每行数据想象成带时间戳的记账本',
+      core_steps:['快照读看 ReadView','当前读加 Next-Key Lock'],
+      pitfalls:['误以为 MVCC 能完全消灭当前读幻读'],
+      mnemonic:'快照读靠版本链，当前读靠临键锁',
+      check_question:'RR 级别下 SELECT FOR UPDATE 会走快照读吗？',
+      check_answer:'不会，走当前读并加临键锁。'
+    }))
+    expect(lesson.coreSteps).toHaveLength(2)
+    expect(lesson.mnemonic).toContain('临键锁')
+
+    const qaPrompt=buildQaPrompt('八股助教','MVCC 能防幻读吗？',[{id:mvcc.id,category:mvcc.category,title:mvcc.title,rubric:mvcc.rubric,answer:mvcc.answer}])
+    expect(qaPrompt).toContain('retrievedCards')
+    const qa=parseQaResponse(JSON.stringify({
+      answer_markdown:'**结论**：快照读下基本避免，当前读需配合临键锁。',
+      cited_card_ids:['mysql-05','hallucinated-999'],
+      suggested_flashcard:{title:'RR 隔离级别下如何彻底解决幻读？',category:'1.2 MySQL',rubric:['快照读 MVCC','当前读临键锁'],answer:'分快照读与当前读讨论。'}
+    }),new Set(['mysql-05']))
+    expect(qa.citedCardIds).toEqual(['mysql-05'])
+    expect(qa.suggestedFlashcard?.title).toContain('幻读')
   })
 })
 describe('Browser persistence / backup',()=>{

@@ -73,6 +73,14 @@ function saveNote() {
   d.setCardNote(card.value, noteDraft.value)
 }
 
+function applyMnemonic() {
+  d.applyTutorMnemonic()
+  if (card.value) {
+    noteDraft.value = d.store.cards[card.value.id]?.note ?? noteDraft.value
+    noteOpen.value = true
+  }
+}
+
 watch(() => card.value?.id, () => {
   cancelRecording()
   recordError.value = ''
@@ -83,7 +91,7 @@ watch(() => card.value?.id, () => {
 }, { immediate: true })
 
 function handleKey(e: KeyboardEvent) {
-  if (d.modal || !card.value || !['review', 'queue', 'wrong', 'mock'].includes(d.view)) return
+  if (d.modal || d.qaOpen || !card.value || !['review', 'queue', 'wrong', 'mock'].includes(d.view)) return
   const el = e.target as HTMLElement | null
   if (el?.matches?.('input,textarea,select,[contenteditable="true"]')) {
     if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); void d.runJudge() }
@@ -211,8 +219,86 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
             <Icon name="bot" :size="14" /> 作答让 {{ d.store.settings.cliProvider === 'gemini' ? 'Gemini' : 'Codex' }} 判分
           </button>
         </div>
-        <small class="muted">支持语音直喂 Gemini CLI 或 Win+H 语音输入</small>
+        <button
+          :class="['tutor-trigger-btn', { selected: d.tutorOpen }]"
+          :disabled="d.tutorLoading"
+          data-testid="start-tutor-btn"
+          @click="d.tutorOpen && d.tutorLesson ? d.closeTutor() : d.runTutor()"
+        >
+          <Icon name="graduation" :size="14" />
+          {{ d.tutorLoading ? 'AI 精讲生成中…' : (d.tutorOpen ? '收起精讲' : '不懂这题 · AI 精讲') }}
+        </button>
+        <button class="subtle-button" data-testid="ask-card-qa-btn" @click="d.openQaDrawer('关于「' + card.title + '」：')">
+          <Icon name="message" :size="13" /> 追问 AI
+        </button>
       </div>
+
+      <!-- 特殊教学阶段：AI 费曼精讲（不计入错题与遗忘统计） -->
+      <article v-if="d.tutorOpen" class="panel tutor-panel" data-testid="tutor-panel">
+        <div class="panel-heading tutor-head">
+          <div class="inline-actions">
+            <strong><Icon name="graduation" :size="15" /> 特殊教学阶段 · AI 费曼精讲</strong>
+            <span class="pill stage-learn">纯学习 · 不计入错题/遗忘统计</span>
+          </div>
+          <div class="inline-actions">
+            <button class="subtle-button" :disabled="d.tutorLoading" @click="d.runTutor()">重新精讲</button>
+            <button class="subtle-button" @click="d.closeTutor()">收起</button>
+          </div>
+        </div>
+        <div v-if="d.tutorLoading" class="tutor-body">
+          <p class="notice" role="status">正在调用 {{ d.store.settings.cliProvider }}{{ d.store.settings.cliModel ? ' (' + d.store.settings.cliModel + ')' : '' }} 结合本题八股与前置知识生成通俗精讲…</p>
+        </div>
+        <div v-else-if="d.tutorError" class="tutor-body">
+          <p role="alert" class="error-message">{{ d.tutorError }}</p>
+          <button class="subtle-button" @click="d.openToolbox('settings')">前往检查 CLI / 模型设置</button>
+        </div>
+        <div v-else-if="d.tutorLesson" class="tutor-body">
+          <div class="tutor-block tutor-analogy">
+            <span class="tutor-kicker">① 生活类比 · 10 秒建立直觉</span>
+            <p>{{ d.tutorLesson.analogy }}</p>
+          </div>
+
+          <div class="tutor-block">
+            <span class="tutor-kicker">② 核心因果链</span>
+            <ol class="tutor-steps">
+              <li v-for="(step, idx) in d.tutorLesson.coreSteps" :key="idx" v-html="renderSafeInline(step)" />
+            </ol>
+          </div>
+
+          <div v-if="d.tutorLesson.pitfalls.length" class="tutor-block tutor-pitfalls">
+            <span class="tutor-kicker">③ 高频混淆与面试坑点</span>
+            <ul>
+              <li v-for="(pit, idx) in d.tutorLesson.pitfalls" :key="idx" v-html="renderSafeInline(pit)" />
+            </ul>
+          </div>
+
+          <div class="tutor-mnemonic-bar">
+            <div>
+              <span class="tutor-kicker">④ 一句话记忆口诀</span>
+              <p class="mnemonic-quote">{{ d.tutorLesson.mnemonic }}</p>
+            </div>
+            <button class="subtle-button" data-testid="apply-mnemonic-btn" @click="applyMnemonic">
+              <Icon name="note" :size="13" /> 一键存入我的口诀
+            </button>
+          </div>
+
+          <div class="tutor-check-box">
+            <span class="tutor-kicker">⑤ 理解检验小问</span>
+            <p><b>{{ d.tutorLesson.checkQuestion }}</b></p>
+            <button class="text-button" @click="d.tutorCheckOpen = !d.tutorCheckOpen">
+              {{ d.tutorCheckOpen ? '隐藏参考回答' : '核对参考回答 →' }}
+            </button>
+            <p v-if="d.tutorCheckOpen" class="tutor-check-ans">{{ d.tutorLesson.checkAnswer }}</p>
+          </div>
+
+          <div class="tutor-footer">
+            <span class="muted">听懂后立即闭眼复述一遍，趁热进入自测，不留错误记录。</span>
+            <button class="primary" data-testid="finish-tutor-btn" @click="d.closeTutor()">
+              <Icon name="check" :size="14" /> 我听懂了，开始自测
+            </button>
+          </div>
+        </div>
+      </article>
 
       <div v-if="d.aiMode" class="answer-input panel">
         <!-- 🎙 一键录音直喂 Gemini CLI（原生 16kHz 单声道 WAV，无需额外 STT） -->
@@ -298,6 +384,9 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
           <p class="muted">{{ d.aiMode ? '请先在上方独立口述/打字作答，点击「CLI 判分」后自动展开得分点；或答完后手动展开核对。' : '请先独立回忆或口述回答，答完后再展开核对得分点，避免提前剧透。' }}</p>
           <div class="inline-actions">
             <button @click="d.skip">跳过</button>
+            <button v-if="!d.tutorOpen" :disabled="d.tutorLoading" @click="d.runTutor()">
+              <Icon name="graduation" :size="14" /> 不懂这题 · AI 精讲
+            </button>
             <button :class="{ primary: !d.aiMode }" data-testid="reveal-rubric" @click="d.showRubric = true">{{ d.aiMode ? '我已答完，展开得分点' : '我已答完，显示得分点' }} <kbd>Space</kbd></button>
           </div>
         </div>

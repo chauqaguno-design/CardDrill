@@ -8,6 +8,7 @@ export type MasteryStatus = 'unseen' | 'wrong' | 'fuzzy' | 'mastered'
 export type RubricMark = 'hit' | 'fuzzy' | 'missed'
 export type ThemeId = 'auto' | 'light' | 'dark' | 'warm' | 'reader' | 'reader-dark'
 export type CliProvider = 'gemini' | 'codex'
+export type ThinkingEffort = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh'
 export type LeetCodeDifficulty = 'Easy' | 'Medium' | 'Hard'
 export type LeetCodeAcMode = 'independent' | 'with_hint' | 'failed'
 export type StuckTag = '无思路' | '转移方程' | '边界错' | '超时TLE' | '复杂度不优' | '数据结构选错'
@@ -19,6 +20,44 @@ export type SkillId =
   | 'distill-xiaolin'
   | 'diagnose-forgetting'
   | 'plan-daily'
+  | 'tutor-bagu'
+  | 'qa-assistant'
+
+export interface TutorLesson {
+  analogy: string
+  coreSteps: string[]
+  pitfalls: string[]
+  mnemonic: string
+  checkQuestion: string
+  checkAnswer: string
+}
+
+export interface QaSuggestedCard {
+  title: string
+  category: string
+  chain?: string
+  rubric: string[]
+  answer: string
+}
+
+export interface QaAnswerResult {
+  answerMarkdown: string
+  citedCardIds: string[]
+  suggestedFlashcard?: QaSuggestedCard
+}
+
+export interface QaBankEntry {
+  id: string
+  askedAt: string
+  question: string
+  answerMarkdown: string
+  citedCardIds: string[]
+  contextCardId?: string
+  category?: string
+  modelUsed?: string
+  convertedCardId?: string
+  suggestedFlashcard?: QaSuggestedCard
+}
 
 export type LearningStage = 'learn' | 'review' | 'consolidate'
 
@@ -146,6 +185,8 @@ export interface AppSettings {
   fontScale: number // 85..130, default 100
   roundSize: number // default 10
   cliProvider: CliProvider
+  cliModel?: string
+  cliThinking?: ThinkingEffort
   customCliPath?: string
   deckDir?: string
   xiaolinDir?: string
@@ -162,6 +203,8 @@ export interface ProgressStore {
   dailyActivity: Record<string, number>
   /** Cached adaptive daily study plan */
   dailyPlan?: DailyPlan
+  /** Persistent Q&A question bank from AI assistant */
+  qaBank?: QaBankEntry[]
 }
 
 export interface MarkdownFileEntry {
@@ -263,7 +306,7 @@ export interface PlatformBridge {
     provider: CliProvider,
     prompt: string,
     timeoutMs?: number,
-    options?: { audioBase64?: string }
+    options?: { audioBase64?: string; model?: string; thinking?: ThinkingEffort }
   ): Promise<{ ok: boolean; raw: string; error?: string }>
   openExternalUrl(url: string): Promise<void>
 }

@@ -8,6 +8,7 @@ import Icon, { type IconName } from './Icon.vue'
 const d = useDrill()
 const nav: { id: View; icon: IconName; name: string }[] = [
   { id: 'plan', icon: 'calendar', name: '今日计划' },
+  { id: 'qa', icon: 'message', name: '问题库' },
   { id: 'all', icon: 'layers', name: '全部题目' },
   { id: 'queue', icon: 'clock', name: '复习队列' },
   { id: 'review', icon: 'cards', name: '卡片复习' },
@@ -59,6 +60,7 @@ function toggleGroup(p: CardPillar, name: string) {
           <span class="nav-icon"><Icon :name="n.icon" :size="15" /></span>
           {{ n.name }}
           <span v-if="n.id === 'plan'" :class="['count-badge', { 'is-done': d.dailyPlanSummary.allDone }]">{{ d.dailyPlanSummary.done }}/{{ d.dailyPlanSummary.total }}</span>
+          <span v-else-if="n.id === 'qa'" class="count-badge">{{ d.qaBank.length }}</span>
           <span v-else-if="n.id === 'queue' || n.id === 'wrong'" class="count-badge">{{ n.id === 'queue' ? d.counts.due : d.counts.wrongBook }}</span>
         </button>
       </nav>

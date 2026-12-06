@@ -46,7 +46,7 @@ describe('Markdown card parsing',()=>{
     expect(cards[1].orderInFile).toBe(1)
     expect(bumpCardFreqInMarkdown(raw,'unknown')).toEqual({content:raw,bumped:false})
   })
-  it('ships all 228 study cards, six nonempty skills, and an acyclic 180-card knowledge graph',async()=>{
+  it('ships all 228 study cards, eight nonempty skills, and an acyclic 180-card knowledge graph',async()=>{
     const { WebBridge }=await import('../../src/bridge')
     const snapshot=await new WebBridge().loadDeck()
     const cards=parseDeckFiles(snapshot.files)
@@ -58,7 +58,7 @@ describe('Markdown card parsing',()=>{
     expect(cards.filter(c=>c.isTemplate)).toHaveLength(4)
     expect(cards.every(c=>c.rubric.length>=3&&c.answer.trim().length>0)).toBe(true)
     expect(cards.filter(c=>c.pillar==='leetcode').every(c=>c.difficulty&&c.lcSlug&&c.rubric.length>=3&&c.answer.includes('O('))).toBe(true)
-    expect(Object.keys(snapshot.skills)).toHaveLength(6)
+    expect(Object.keys(snapshot.skills)).toHaveLength(8)
     expect(Object.values(snapshot.skills).every(s=>s.length>100)).toBe(true)
     const graph=validateKnowledgeGraph(cards)
     expect(graph).toEqual({brokenIds:[],selfLoops:[],cycleIds:[]})

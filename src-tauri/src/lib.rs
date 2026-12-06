@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 use walkdir::WalkDir;
 
 type Result<T> = std::result::Result<T, String>;
-const SKILLS: [&str; 6] = ["interviewer-bagu", "interviewer-algo", "interviewer-project", "distill-xiaolin", "diagnose-forgetting", "plan-daily"];
+const SKILLS: [&str; 8] = ["interviewer-bagu", "interviewer-algo", "interviewer-project", "distill-xiaolin", "diagnose-forgetting", "plan-daily", "tutor-bagu", "qa-assistant"];
 static SEQ: AtomicU64 = AtomicU64::new(0);
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn unique() -> String {
@@ -314,11 +314,28 @@ fn decode_base64(input: &str) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
-fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&str>) -> Result<String> {
+fn valid_model(m: &str) -> bool {
+    let t = m.trim();
+    !t.is_empty() && t.len() <= 80 && !t.starts_with('-')
+        && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'/'))
+}
+fn valid_thinking(t: &str) -> Option<&'static str> {
+    match t.trim() {
+        "off" => Some("off"),
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "high" => Some("high"),
+        "xhigh" => Some("xhigh"),
+        _ => None,
+    }
+}
+fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&str>, model: Option<&str>, thinking: Option<&str>) -> Result<String> {
     if !["gemini","codex"].contains(&provider) || prompt.trim().is_empty() { return Err("无效 CLI 请求".into()); }
     if audio_base64.is_some() && provider != "gemini" {
         return Err("当前仅 Gemini CLI 支持直传语音录音，请切换为 gemini 或改用文本作答".into());
     }
+    let clean_model = model.map(str::trim).filter(|m| valid_model(m));
+    let clean_thinking = thinking.and_then(valid_thinking);
     let path = std::env::temp_dir().join(format!("carddrill-{}", unique()));
     fs::create_dir(&path).map_err(err)?;
     let dir = TempDir(path);
@@ -335,14 +352,40 @@ fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&
     };
     let mut cmd = cli_command(provider)?;
     if provider == "gemini" {
+        if let Some(level) = clean_thinking {
+            let budget: u32 = match level { "off" => 0, "low" => 2048, "medium" => 8192, "high" => 16384, _ => 24576 };
+            let level_str = match level { "off" | "low" => "LOW", "medium" => "MEDIUM", "high" => "HIGH", _ => "XHIGH" };
+            let cfg_25 = json!({"generateContentConfig":{"thinkingConfig":{"includeThoughts": level != "off", "thinkingBudget": budget}}});
+            let cfg_modern = json!({"generateContentConfig":{"thinkingConfig":{"includeThoughts": true, "thinkingLevel": level_str}}});
+            let overrides = if let Some(m) = clean_model {
+                let is_25 = m.starts_with("gemini-2.") || m.starts_with("gemini-2-");
+                json!([{"match":{"model": m}, "modelConfig": if is_25 { cfg_25 } else { cfg_modern }}])
+            } else {
+                json!([
+                    {"match":{"model": "chat-base-3"}, "modelConfig": cfg_modern},
+                    {"match":{"model": "chat-base-2.5"}, "modelConfig": cfg_25}
+                ])
+            };
+            let settings_path = dir.0.join("gemini-thinking-settings.json");
+            fs::write(&settings_path, serde_json::to_vec(&json!({"modelConfigs":{"customOverrides": overrides}})).map_err(err)?).map_err(err)?;
+            cmd.env("GEMINI_CLI_SYSTEM_SETTINGS_PATH", &settings_path);
+        }
         let instruction = if has_audio {
             "Listen to @answer.wav as the candidate spoken answer and follow the task from standard input. Return the requested JSON only."
         } else {
             "Read the task from standard input and return the requested JSON only."
         };
-        cmd.args(["--skip-trust", "-p", instruction, "--output-format", "json"]);
+        cmd.arg("--skip-trust");
+        if let Some(m) = clean_model { cmd.args(["-m", m]); }
+        cmd.args(["-p", instruction, "--output-format", "json"]);
     } else {
-        cmd.args(["exec","--sandbox","read-only","--skip-git-repo-check","-o"]).arg(&out).arg("-");
+        cmd.arg("exec");
+        if let Some(m) = clean_model { cmd.args(["-m", m]); }
+        if let Some(level) = clean_thinking {
+            let effort = if level == "off" { "low" } else { level };
+            cmd.args(["-c", &format!("model_reasoning_effort=\"{effort}\"")]);
+        }
+        cmd.args(["--sandbox","read-only","--skip-git-repo-check","-o"]).arg(&out).arg("-");
     }
     let mut child = cmd.current_dir(&dir.0).stdin(fs::File::open(input).map_err(err)?).stdout(Stdio::from(fs::File::create(&stdout).map_err(err)?)).stderr(Stdio::from(fs::File::create(&stderr).map_err(err)?)).spawn().map_err(err)?;
     let start = Instant::now();
@@ -366,8 +409,8 @@ fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&
     Ok(raw)
 }
 #[tauri::command]
-async fn run_cli_prompt(provider: String, prompt: String, timeout_ms: Option<u64>, audio_base64: Option<String>) -> Value {
-    match tauri::async_runtime::spawn_blocking(move || run_cli(&provider,&prompt,timeout_ms.unwrap_or(30000),audio_base64.as_deref())).await {
+async fn run_cli_prompt(provider: String, prompt: String, timeout_ms: Option<u64>, audio_base64: Option<String>, model: Option<String>, thinking: Option<String>) -> Value {
+    match tauri::async_runtime::spawn_blocking(move || run_cli(&provider,&prompt,timeout_ms.unwrap_or(30000),audio_base64.as_deref(),model.as_deref(),thinking.as_deref())).await {
         Ok(Ok(raw)) => json!({"ok":true,"raw":raw}),
         Ok(Err(error)) => json!({"ok":false,"raw":"","error":error}),
         Err(e) => json!({"ok":false,"raw":"","error":e.to_string()})

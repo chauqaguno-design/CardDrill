@@ -4,9 +4,10 @@ import {
   type ProgressStore, type DeckSnapshot, type CliAvailability, type CliJudgeResult, type DistilledCardDraft,
   type ForgettingDiagnosis, type SkillId, type ThemeId, type LeetCodeAcMode, type StuckTag,
   type DailyPlan, type DailyPlanQuotas, type RecordedWav,
+  type TutorLesson, type QaBankEntry, type ThinkingEffort,
   parseDeckFiles, createInitialProgress, previewReviewOutcome, applyReviewOutcome, buildReviewRound,
-  searchCards, buildJudgePrompt, parseJudgeResponse, buildDistillPrompt, buildMianjingPrompt,
-  buildProjectFromResumePrompt, formatCliError,
+  searchCards, retrieveRelevantCards, buildJudgePrompt, parseJudgeResponse, buildDistillPrompt, buildMianjingPrompt,
+  buildProjectFromResumePrompt, formatCliError, buildTutorPrompt, parseTutorResponse, buildQaPrompt, parseQaResponse,
   parseDistillResponse, buildDiagnosePrompt, parseDiagnoseResponse, buildDailyPlanPrompt, parseDailyPlanResponse,
   computeDeckStats, findSimilarCard, appendCardToMarkdown, bumpCardFreqInMarkdown, serializeCardToMarkdown,
   buildCramCards, buildMockInterviewRound, computeWeightedScore,
@@ -15,7 +16,7 @@ import {
 import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson } from '../bridge'
 import { localDay, pillarLabels } from './uiLabels'
 
-export type View = 'plan' | 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
+export type View = 'plan' | 'qa' | 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
 export type ToolboxTab = 'mianjing' | 'xiaolin' | 'editor' | 'project' | 'settings'
 
 interface JumpFrame {
@@ -93,6 +94,17 @@ export function useCardDrill() {
   const planError = ref('')
   const pingBusy = ref(false)
   const pingResult = ref<{ ok: boolean; message: string } | null>(null)
+  const tutorOpen = ref(false)
+  const tutorLoading = ref(false)
+  const tutorLesson = ref<TutorLesson | null>(null)
+  const tutorError = ref('')
+  const tutorCheckOpen = ref(false)
+  const qaOpen = ref(false)
+  const qaQuestion = ref('')
+  const qaUseActiveCard = ref(true)
+  const qaBusy = ref(false)
+  const qaError = ref('')
+  const qaActiveEntry = ref<QaBankEntry | null>(null)
   const mockResults = ref<{ card: Card; marks: RubricMark[]; lcAc: LeetCodeAcMode; lcMinutes?: number; stuckTags: StuckTag[]; score: ReturnType<typeof computeWeightedScore>; followUpAnswer?: string }[]>([])
   const followUpAnswer = ref('')
   const mockActive = ref(false)
@@ -179,6 +191,13 @@ export function useCardDrill() {
 
   const currentCard = computed(() => roundCards.value[currentIndex.value])
   const currentLinks = computed(() => currentCard.value ? resolveKnowledgeLinks(currentCard.value, cards.value, store.value.cards) : { prereqs: [], dependents: [], related: [] })
+  const qaBank = computed(() => store.value.qaBank ?? [])
+  const qaRetrievedPreview = computed(() => {
+    const q = qaQuestion.value.trim()
+    const activeId = qaUseActiveCard.value ? currentCard.value?.id : undefined
+    if (!q && !activeId) return []
+    return retrieveRelevantCards(cards.value, q, { activeCardId: activeId, limit: 4 })
+  })
 
   const dailyQuotas = computed<DailyPlanQuotas>(() => ({
     ...DEFAULT_DAILY_QUOTAS,
@@ -342,6 +361,7 @@ export function useCardDrill() {
     answer.value = ''; code.value = ''; followUpAnswer.value = ''; showRubric.value = false; showAnswer.value = false
     lcAc.value = 'independent'; lcMinutes.value = undefined; lcTags.value = []
     judge.value = null; judgedBy.value = null; judgeError.value = ''
+    tutorOpen.value = false; tutorLesson.value = null; tutorError.value = ''; tutorCheckOpen.value = false
   }
 
   function startRound(preset: RoundPreset = 'due_and_wrong', custom?: Card[]) {
@@ -568,10 +588,28 @@ export function useCardDrill() {
   }
   function setTheme(theme: ThemeId) { store.value.settings.theme = theme; void persist() }
   function zoom(step: number) { store.value.settings.fontScale = Math.max(85, Math.min(130, store.value.settings.fontScale + step)); void persist() }
-  async function runPrompt(prompt: string, opts?: { timeoutMs?: number; audioBase64?: string }) {
+  function setCliModel(model: string) {
+    const clean = model.trim()
+    store.value.settings.cliModel = clean || undefined
+    pingResult.value = null
+    void persist()
+  }
+  function setCliThinking(level: ThinkingEffort) {
+    store.value.settings.cliThinking = level === 'auto' ? undefined : level
+    pingResult.value = null
+    void persist()
+  }
+  async function runPrompt(prompt: string, opts?: { timeoutMs?: number; audioBase64?: string; model?: string; thinking?: ThinkingEffort }) {
     const provider = store.value.settings.cliProvider
     if (!availability.value[provider]) throw new Error(formatCliError('未找到可执行', provider))
-    const r = await bridge.runCliPrompt(provider, prompt, opts?.timeoutMs ?? (opts?.audioBase64 ? 60000 : 30000), opts?.audioBase64 ? { audioBase64: opts.audioBase64 } : undefined)
+    const model = opts?.model ?? store.value.settings.cliModel
+    const thinking = opts?.thinking ?? store.value.settings.cliThinking
+    const r = await bridge.runCliPrompt(
+      provider,
+      prompt,
+      opts?.timeoutMs ?? (opts?.audioBase64 ? 60000 : 35000),
+      { audioBase64: opts?.audioBase64, model, thinking }
+    )
     if (!r.ok) throw new Error(formatCliError(r.error || 'CLI 调用失败', provider))
     return r.raw
   }
@@ -581,6 +619,8 @@ export function useCardDrill() {
     pingBusy.value = true
     pingResult.value = null
     const provider = store.value.settings.cliProvider
+    const model = store.value.settings.cliModel
+    const thinking = store.value.settings.cliThinking
     const started = Date.now()
     try {
       availability.value = await bridge.checkCliStatus()
@@ -588,18 +628,163 @@ export function useCardDrill() {
         pingResult.value = { ok: false, message: formatCliError('未找到可执行', provider) }
         return
       }
-      const res = await bridge.runCliPrompt(provider, 'Reply with strict JSON only: {"ok":true}', 20000)
+      const res = await bridge.runCliPrompt(provider, 'Reply with strict JSON only: {"ok":true}', 25000, { model, thinking })
       if (!res.ok) {
         pingResult.value = { ok: false, message: formatCliError(res.error || '', provider) }
         return
       }
       const sec = ((Date.now() - started) / 1000).toFixed(1)
-      pingResult.value = { ok: true, message: `${provider} CLI 连接与鉴权正常（响应耗时 ${sec}s）` }
+      const label = [provider, model || 'auto', thinking].filter(Boolean).join(' · ')
+      pingResult.value = { ok: true, message: `${label} 连接与鉴权正常（响应耗时 ${sec}s）` }
     } catch (e) {
       pingResult.value = { ok: false, message: formatCliError(String(e), provider) }
     } finally {
       pingBusy.value = false
     }
+  }
+
+  async function runTutor() {
+    const card = currentCard.value
+    if (!card || tutorLoading.value) return
+    tutorOpen.value = true
+    tutorLoading.value = true
+    tutorError.value = ''
+    tutorCheckOpen.value = false
+    try {
+      const prereqSummaries = (card.prereqs ?? [])
+        .map(id => cards.value.find(c => c.id === id))
+        .filter((c): c is Card => !!c)
+        .map(c => ({ id: c.id, category: c.category, title: c.title, rubric: c.rubric }))
+      const promptText = buildTutorPrompt(snapshot.value?.skills['tutor-bagu'] ?? '', card, prereqSummaries)
+      const raw = await runPrompt(promptText, { timeoutMs: 45000 })
+      const lesson = parseTutorResponse(raw)
+      if (currentCard.value?.id !== card.id) return
+      tutorLesson.value = lesson
+    } catch (e) {
+      tutorError.value = String(e)
+    } finally {
+      tutorLoading.value = false
+    }
+  }
+
+  function closeTutor() {
+    tutorOpen.value = false
+  }
+
+  function applyTutorMnemonic() {
+    const card = currentCard.value
+    const mnemonic = tutorLesson.value?.mnemonic?.trim()
+    if (!card || !mnemonic) return
+    setCardNote(card, mnemonic)
+    notify('已将 AI 口诀写入「我的口诀」（考前急救将高亮展示）')
+  }
+
+  function openQaDrawer(prefill?: string) {
+    qaOpen.value = true
+    qaError.value = ''
+    if (typeof prefill === 'string' && prefill.trim()) qaQuestion.value = prefill.trim()
+  }
+
+  function closeQaDrawer() {
+    qaOpen.value = false
+  }
+
+  async function askQaQuestion() {
+    const q = qaQuestion.value.trim()
+    if (!q || qaBusy.value) return
+    qaBusy.value = true
+    qaError.value = ''
+    try {
+      const active = qaUseActiveCard.value ? currentCard.value : undefined
+      const retrieved = retrieveRelevantCards(cards.value, q, { activeCardId: active?.id, limit: 4 })
+      const retrievedPayload = retrieved.map(({ card }) => ({
+        id: card.id,
+        category: card.category,
+        chain: card.chain,
+        title: card.title,
+        rubric: card.rubric,
+        answer: card.answer.slice(0, 1200)
+      }))
+      const promptText = buildQaPrompt(
+        snapshot.value?.skills['qa-assistant'] ?? '',
+        q,
+        retrievedPayload,
+        active ? { id: active.id, title: active.title, category: active.category } : undefined
+      )
+      const raw = await runPrompt(promptText, { timeoutMs: 45000 })
+      const validIds = new Set(cards.value.map(c => c.id))
+      const parsed = parseQaResponse(raw, validIds)
+      const provider = store.value.settings.cliProvider
+      const modelLabel = [
+        store.value.settings.cliModel || `${provider}:auto`,
+        store.value.settings.cliThinking
+      ].filter(Boolean).join(' · ')
+      const entry: QaBankEntry = {
+        id: `QA-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        askedAt: new Date().toISOString(),
+        question: q,
+        answerMarkdown: parsed.answerMarkdown,
+        citedCardIds: parsed.citedCardIds,
+        contextCardId: active?.id,
+        category: parsed.suggestedFlashcard?.category ?? retrieved[0]?.card.category ?? active?.category,
+        modelUsed: modelLabel,
+        suggestedFlashcard: parsed.suggestedFlashcard
+      }
+      store.value.qaBank = [entry, ...(store.value.qaBank ?? [])]
+      qaActiveEntry.value = entry
+      await persist()
+      notify('已结合本地八股作答并存入「问题库」')
+    } catch (e) {
+      qaError.value = String(e)
+    } finally {
+      qaBusy.value = false
+    }
+  }
+
+  async function convertQaToFlashcard(entry: QaBankEntry) {
+    if (entry.convertedCardId) {
+      const existing = cards.value.find(c => c.id === entry.convertedCardId)
+      if (existing) {
+        qaOpen.value = false
+        jumpToCard(existing)
+        return
+      }
+    }
+    const sf = entry.suggestedFlashcard
+    const targetCat = sf?.category?.trim() || entry.category || '1.1 Java基础与并发'
+    const matchedCatCard = cards.value.find(c => c.category === targetCat)
+    const fallbackRubric = entry.answerMarkdown
+      .split(/\r?\n/)
+      .map(l => l.replace(/^[\s>*-]*\d*\.?\s*/, '').trim())
+      .filter(l => l.length >= 6 && !l.startsWith('#') && !l.startsWith('|'))
+      .slice(0, 3)
+    const draft: DistilledCardDraft = {
+      title: sf?.title?.trim() || entry.question,
+      pillar: matchedCatCard?.pillar ?? 'bagu',
+      category: targetCat,
+      chain: sf?.chain?.trim() || '问题库沉淀',
+      freq: 2,
+      tags: ['问题库沉淀'],
+      rubric: sf?.rubric?.length ? sf.rubric : (fallbackRubric.length ? fallbackRubric : [entry.question]),
+      answer: sf?.answer?.trim() || entry.answerMarkdown,
+      prereqs: entry.citedCardIds.length ? entry.citedCardIds.slice(0, 2) : undefined
+    }
+    const created = await saveDraft(draft)
+    store.value.qaBank = (store.value.qaBank ?? []).map(item =>
+      item.id === entry.id ? { ...item, convertedCardId: created.id } : item
+    )
+    if (qaActiveEntry.value?.id === entry.id) {
+      qaActiveEntry.value = { ...qaActiveEntry.value, convertedCardId: created.id }
+    }
+    await persist()
+    notify(`已转为复习闪卡（${created.category} · ${created.id}）`)
+  }
+
+  function deleteQaEntry(id: string) {
+    store.value.qaBank = (store.value.qaBank ?? []).filter(item => item.id !== id)
+    if (qaActiveEntry.value?.id === id) qaActiveEntry.value = null
+    void persist()
+    notify('已从问题库删除该条记录')
   }
 
   async function runJudge() {
@@ -653,6 +838,7 @@ export function useCardDrill() {
       content = old.slice(0, start) + serialized + '\n' + old.slice(end)
     } else content = appendCardToMarkdown(old, card)
     await bridge.saveMarkdownFile(path, content); await refresh()
+    return card
   }
 
   async function createProjectDeckWithCards(name: string, subtitle: string, items: DistilledCardDraft[]) {
@@ -760,10 +946,13 @@ export function useCardDrill() {
     activePlanBlockId, jumpStack, lastUndo, marks, answer, code, recordedAudio, aiMode, showRubric, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError,
     modal, editing, toast, toastCanUndo, stats, counts, allCounts, filteredCards, currentCard, currentLinks, dailyQuotas, dailyPlan, dailyPlanSummary,
     showOnboarding, preview, cramCards, diagnosis, diagnosing, diagnosisError, adaptingPlan, planError, pingBusy, pingResult,
+    tutorOpen, tutorLoading, tutorLesson, tutorError, tutorCheckOpen,
+    qaOpen, qaQuestion, qaUseActiveCard, qaBusy, qaError, qaActiveEntry, qaBank, qaRetrievedPreview,
     mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
     notify, persist, progressFor, stageFor, dismissOnboarding, boot, refresh, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
-    practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, undoLastSubmit, setTheme, zoom,
-    setRecordedAudio, clearRecordedAudio, toggleStar, setCardNote, testCliConnection, runJudge, addFollowUp, distill,
+    practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, undoLastSubmit, setTheme, zoom, setCliModel, setCliThinking,
+    setRecordedAudio, clearRecordedAudio, toggleStar, setCardNote, testCliConnection, runTutor, closeTutor, applyTutorMnemonic,
+    openQaDrawer, closeQaDrawer, askQaQuestion, convertQaToFlashcard, deleteQaEntry, runJudge, addFollowUp, distill,
     matchDraft, applyDrafts, saveDraft, createProjectDeck, createProjectDeckWithCards, generateProjectCardsFromResume,
     runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock,
     updateDailyQuotas, refreshDailyPlan, startPlanBlock, adaptDailyPlanWithAi

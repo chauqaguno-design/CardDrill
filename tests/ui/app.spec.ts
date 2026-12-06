@@ -254,4 +254,92 @@ describe('CardDrill 工作台',()=>{
     await flushPromises();await nextTick()
     expect(document.body.querySelector('[data-testid="ping-cli-result"]')?.textContent).toContain('Google 账号登录')
   })
+  it('runs AI Feynman Teaching Stage without polluting FSRS stats and saves mnemonic to personal note',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/status')
+      ? {gemini:true,codex:false,mode:'web-dev'}
+      : {ok:true,raw:JSON.stringify({
+          analogy:'把对象头想象成每个包裹上的快递面单',
+          core_steps:['步骤1：先看哈希桶定位','步骤2：冲突时退化链表或红黑树'],
+          pitfalls:['忘记 2 的幂次扩容位运算条件'],
+          mnemonic:'数组加链表，长八转红黑，扩容翻一倍',
+          check_question:'为什么树化还要要求数组长度 >= 64？',
+          check_answer:'数组太短时优先扩容比直接树化更划算。'
+        })}})))
+    const w=await mountApp()
+    const firstId=w.get('.queue-card.active .queue-meta > span:first-child').text()
+    await w.get('[data-testid="start-tutor-btn"]').trigger('click')
+    await flushPromises();await nextTick()
+    expect(w.get('[data-testid="tutor-panel"]').text()).toContain('快递面单')
+    expect(w.get('[data-testid="tutor-panel"]').text()).toContain('数组加链表，长八转红黑，扩容翻一倍')
+    await w.get('[data-testid="apply-mnemonic-btn"]').trigger('click')
+    await flushPromises();await nextTick()
+    const progress=await getPlatformBridge().loadProgress()
+    expect(progress.cards[firstId]?.note).toBe('数组加链表，长八转红黑，扩容翻一倍')
+    expect(progress.cards[firstId]?.history ?? []).toHaveLength(0)
+    await w.get('[data-testid="finish-tutor-btn"]').trigger('click')
+    await nextTick()
+    expect(w.find('[data-testid="tutor-panel"]').exists()).toBe(false)
+  })
+  it('supports Local-RAG Q&A Drawer, archives to Question Bank, converts Q&A to flashcard, and forwards model + thinking level',async()=>{
+    const runBodies: Record<string,unknown>[] = []
+    vi.stubGlobal('fetch',vi.fn(async (url:string, init?: RequestInit)=>{
+      if (url.includes('/status')) return {ok:true,json:async()=>({gemini:true,codex:false,mode:'web-dev'})}
+      const parsed=JSON.parse(String(init?.body ?? '{}'))
+      runBodies.push(parsed)
+      if (String(parsed.prompt).includes('{"ok":true}')) {
+        return {ok:true,json:async()=>({ok:true,raw:'{"ok":true}'})}
+      }
+      return {ok:true,json:async()=>({ok:true,raw:JSON.stringify({
+        answer_markdown:'**核心结论**：快照读走 MVCC ReadView，当前读靠 Next-Key Lock 防止幻读。',
+        cited_card_ids:['后端-MySQL-05'],
+        suggested_flashcard:{
+          title:'问答沉淀：MVCC 与间隙锁如何协作防止幻读？',
+          category:'1.2 MySQL',
+          chain:'事务与MVCC',
+          rubric:['快照读依赖 ReadView + undo log 版本链','当前读依赖 Next-Key Lock 锁住间隙','幻读在 RR 下分两种读讨论'],
+          answer:'快照读靠 MVCC，当前读靠临键锁。'
+        }
+      })})}
+    }))
+    const w=await mountApp()
+
+    // 1. Configure model (gemini-4-neon) & thinking effort (high) in Settings and verify Ping forwards both
+    await w.get('.settings-btn').trigger('click')
+    await nextTick()
+    const modelInput=document.body.querySelector('[data-testid="cli-model-input"]') as HTMLInputElement
+    modelInput.value='gemini-4-neon'
+    modelInput.dispatchEvent(new Event('change',{bubbles:true}))
+    const thinkSelect=document.body.querySelector('[data-testid="cli-thinking-select"]') as HTMLSelectElement
+    thinkSelect.value='high'
+    thinkSelect.dispatchEvent(new Event('change',{bubbles:true}))
+    await flushPromises();await nextTick()
+    ;(document.body.querySelector('[data-testid="ping-cli-btn"]') as HTMLButtonElement).click()
+    await flushPromises();await nextTick()
+    expect(runBodies[0]).toMatchObject({provider:'gemini',model:'gemini-4-neon',thinking:'high'})
+    expect(document.body.querySelector('[data-testid="ping-cli-result"]')?.textContent).toContain('gemini-4-neon')
+    ;(document.body.querySelector('.toolbox-modal .close-button') as HTMLButtonElement).click()
+    await nextTick()
+
+    // 2. Open Q&A drawer, see live local-RAG preview chips, ask question, verify archived & converted
+    await w.get('[data-testid="open-qa-drawer"]').trigger('click')
+    await nextTick()
+    const qInput=document.body.querySelector('[data-testid="qa-question-input"]') as HTMLTextAreaElement
+    qInput.value='MySQL MVCC 和间隙锁是怎么协作解决幻读的？'
+    qInput.dispatchEvent(new Event('input',{bubbles:true}))
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="qa-rag-preview"]')?.textContent).toContain('MySQL')
+    ;(document.body.querySelector('[data-testid="qa-submit-btn"]') as HTMLButtonElement).click()
+    await flushPromises();await nextTick()
+    expect(document.body.querySelector('[data-testid="qa-answer-panel"]')?.textContent).toContain('Next-Key Lock')
+    expect(runBodies.at(-1)).toMatchObject({model:'gemini-4-neon',thinking:'high'})
+
+    // 3. Convert Q&A to real flashcard & check Question Bank view
+    ;(document.body.querySelector('[data-testid="qa-convert-card-btn"]') as HTMLButtonElement).click()
+    await flushPromises();await nextTick()
+    expect((await getPlatformBridge().loadDeck()).files.some(f=>f.content.includes('问答沉淀：MVCC 与间隙锁如何协作防止幻读？'))).toBe(true)
+    ;(document.body.querySelector('[data-testid="open-qa-bank-from-drawer"]') as HTMLButtonElement).click()
+    await nextTick()
+    expect(w.get('[data-testid="qa-bank-view"]').text()).toContain('MySQL MVCC 和间隙锁是怎么协作解决幻读的？')
+    expect(w.get('[data-testid="qa-bank-view"]').text()).toContain('已转卡 · 去复习')
+  })
 })

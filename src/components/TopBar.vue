@@ -29,6 +29,9 @@ async function refresh() {
         <input id="global-search" v-model="d.query" placeholder="搜索当前分区题目、关键词…" aria-label="全局搜索" />
         <kbd>/</kbd>
       </label>
+      <button class="icon-button qa-top-btn" data-testid="open-qa-drawer" title="打开 AI 问答抽屉 (Ctrl+K)" @click="d.openQaDrawer()">
+        <Icon name="message" :size="14" /><span>问八股</span><kbd>Ctrl+K</kbd>
+      </button>
       <button class="icon-button" @click="refresh" title="刷新题库">
         <Icon name="refresh" :size="14" /><span>刷新题库</span>
       </button>

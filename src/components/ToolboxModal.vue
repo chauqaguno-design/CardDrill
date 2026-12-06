@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
-import type { Card, CardPillar, DistilledCardDraft, SkillId } from '../core'
+import type { Card, CardPillar, DistilledCardDraft, SkillId, ThinkingEffort } from '../core'
 import { useDrill, type ToolboxTab } from '../composables/useCardDrill'
-import { pillarLabels, skillIds } from '../composables/uiLabels'
+import { modelPresets, pillarLabels, skillIds, thinkingLevels } from '../composables/uiLabels'
 import Icon, { type IconName } from './Icon.vue'
 
 const d = useDrill()
@@ -21,6 +21,19 @@ const generatedProjectCards = ref<{ draft: DistilledCardDraft; selected: boolean
 const skill = ref<SkillId>('interviewer-bagu'), skillText = ref('')
 
 const existingCategories = computed(() => [...new Set(d.cards.filter(c => c.pillar === form.value.pillar).map(c => c.category))])
+const providerPresets = computed(() => modelPresets[d.store.settings.cliProvider])
+const isPresetModel = computed(() => providerPresets.value.some(p => p.id === (d.store.settings.cliModel ?? '')))
+const selectedModelPreset = computed({
+  get: () => isPresetModel.value ? (d.store.settings.cliModel ?? '') : '__custom__',
+  set: (v: string) => {
+    if (v === '__custom__') return
+    d.setCliModel(v)
+  }
+})
+const selectedThinking = computed<ThinkingEffort>({
+  get: () => d.store.settings.cliThinking ?? 'auto',
+  set: (v: ThinkingEffort) => d.setCliThinking(v)
+})
 
 watch(() => [d.modal, d.editing], () => {
   error.value = ''; drafts.value = []; generatedProjectCards.value = []
@@ -217,7 +230,7 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
             <h3>本地 CLI 考官</h3>
             <div class="cli-settings">
               <label v-for="provider in ['gemini', 'codex'] as const" :key="provider" class="check-label">
-                <input type="radio" :value="provider" v-model="d.store.settings.cliProvider" @change="d.persist(); d.pingResult = null" />
+                <input type="radio" :value="provider" v-model="d.store.settings.cliProvider" @change="d.setCliModel(''); d.persist(); d.pingResult = null" />
                 {{ provider }}
                 <span :class="['pill', d.availability[provider] ? 'text-mastered' : 'muted']">{{ d.availability[provider] ? '✓ 已安装' : '未检测到' }}</span>
               </label>
@@ -226,8 +239,32 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
                 <Icon name="activity" :size="14" /> {{ d.pingBusy ? '测试中…' : '测试连接 (Ping)' }}
               </button>
             </div>
+            <div class="model-picker-grid">
+              <label class="field-label">
+                <span>模型选择（<code>-m</code>，预设或自定义）</span>
+                <select v-model="selectedModelPreset" data-testid="cli-model-select">
+                  <option v-for="m in providerPresets" :key="m.id" :value="m.id">{{ m.label }}</option>
+                  <option value="__custom__">自定义模型 ID…</option>
+                </select>
+              </label>
+              <label class="field-label">
+                <span>自定义模型 ID（留空则走 CLI 默认）</span>
+                <input
+                  :value="d.store.settings.cliModel ?? ''"
+                  data-testid="cli-model-input"
+                  placeholder="例如 gemini-4-neon / gemini-4-hydrogen / gemini-3.8-flash"
+                  @change="d.setCliModel(($event.target as HTMLInputElement).value)"
+                />
+              </label>
+              <label class="field-label">
+                <span>思考难度（Thinking Level / Reasoning Effort）</span>
+                <select v-model="selectedThinking" data-testid="cli-thinking-select">
+                  <option v-for="t in thinkingLevels" :key="t.id" :value="t.id">{{ t.label }}</option>
+                </select>
+              </label>
+            </div>
             <p v-if="d.pingResult" :class="d.pingResult.ok ? 'notice' : 'error-message'" data-testid="ping-cli-result">{{ d.pingResult.message }}</p>
-            <p class="notice">Gemini CLI 安装：<code>npm i -g @google/gemini-cli</code>（终端运行 <code>gemini</code> 登录一次即可直接支持文字与 🎙 语音录音判分）</p>
+            <p class="notice">Gemini CLI 支持原样透传 <code>-m</code> 模型 ID（含账号已开通的 <code>gemini-4-neon</code> / <code>gemini-4-hydrogen</code>），思考难度自动按模型代际注入 <code>thinkingLevel</code> 或 <code>thinkingBudget</code>，不改动本机 <code>~/.gemini/settings.json</code>。</p>
             <h3>题库与备份</h3>
             <p class="muted">{{ d.snapshot?.deckDirLabel }} · {{ d.availability.mode }}</p>
             <div class="inline-actions">

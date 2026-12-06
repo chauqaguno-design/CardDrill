@@ -1,7 +1,7 @@
-import type { AppSettings, CliAvailability, CliProvider, DeckSnapshot, MarkdownFileEntry, PlatformBridge, ProgressStore, SkillId } from '../core/types'
+import type { AppSettings, CliAvailability, CliProvider, DeckSnapshot, MarkdownFileEntry, PlatformBridge, ProgressStore, SkillId, ThinkingEffort } from '../core/types'
 const PROGRESS = 'carddrill_progress_v1', FILES = 'carddrill_custom_files_v1', SKILLS = 'carddrill_custom_skills_v1'
 const bundled = import.meta.glob('../../deck/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string,string>
-const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting','plan-daily']
+const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting','plan-daily','tutor-bagu','qa-assistant']
 const now = () => new Date().toISOString()
 export function createDefaultProgressStore(): ProgressStore {
   return { version:1, updatedAt:now(), cards:{}, settings:{ theme:'auto',fontScale:100,roundSize:10,cliProvider:'gemini' }, dailyActivity:{} }
@@ -82,10 +82,10 @@ export class WebBridge implements PlatformBridge {
     if(import.meta.env.DEV) try { const res = await fetch('/__dev_cli/status'); if(res.ok) {const x=await res.json();if(typeof x.gemini==='boolean'&&typeof x.codex==='boolean')return {...x,mode:'web-dev'} } } catch {}
     return {gemini:false,codex:false,mode:'web-static'}
   }
-  async runCliPrompt(provider: CliProvider,prompt: string,timeoutMs=30000,options?:{audioBase64?:string}) {
+  async runCliPrompt(provider: CliProvider,prompt: string,timeoutMs=30000,options?:{audioBase64?:string;model?:string;thinking?:ThinkingEffort}) {
     if(!import.meta.env.DEV) return {ok:false,raw:'',error:'静态网页无法调用本地 CLI'}
     try {
-      const res = await fetch('/__dev_cli/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,prompt,timeoutMs,audioBase64:options?.audioBase64}),signal:AbortSignal.timeout(timeoutMs+5000)})
+      const res = await fetch('/__dev_cli/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,prompt,timeoutMs,audioBase64:options?.audioBase64,model:options?.model,thinking:options?.thinking}),signal:AbortSignal.timeout(timeoutMs+5000)})
       const result=await res.json();return {ok:res.ok && result.ok===true,raw:typeof result.raw==='string'?result.raw:'',error:result.error}
     } catch (e) { return {ok:false,raw:'',error:String(e)} }
   }
@@ -104,7 +104,7 @@ export class TauriBridge implements PlatformBridge {
   saveMarkdownFile(relativePath: string,content:string) { return invoke<void>('save_markdown_file',{relativePath:safePath(relativePath),content}) }
   saveSkill(skillId:SkillId,content:string) { return invoke<void>('save_skill',{skillId,content}) }
   checkCliStatus() { return invoke<CliAvailability>('check_cli_status') }
-  runCliPrompt(provider:CliProvider,prompt:string,timeoutMs=30000,options?:{audioBase64?:string}) { return invoke<{ok:boolean;raw:string;error?:string}>('run_cli_prompt',{provider,prompt,timeoutMs,audioBase64:options?.audioBase64 ?? null}) }
+  runCliPrompt(provider:CliProvider,prompt:string,timeoutMs=30000,options?:{audioBase64?:string;model?:string;thinking?:ThinkingEffort}) { return invoke<{ok:boolean;raw:string;error?:string}>('run_cli_prompt',{provider,prompt,timeoutMs,audioBase64:options?.audioBase64 ?? null,model:options?.model ?? null,thinking:options?.thinking ?? null}) }
   openExternalUrl(url:string) { return invoke<void>('open_external_url',{url:safeUrl(url)}) }
 }
 export function getPlatformBridge(): PlatformBridge {

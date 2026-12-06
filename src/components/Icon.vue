@@ -6,6 +6,7 @@ export type IconName =
   | 'chevron-right' | 'external' | 'timer' | 'plus' | 'download' | 'brain' | 'lightbulb'
   | 'calendar' | 'link' | 'arrow-left' | 'compass' | 'play'
   | 'star' | 'undo' | 'note' | 'stop' | 'activity'
+  | 'graduation' | 'message' | 'send' | 'trash' | 'cpu'
 
 defineProps<{ name: IconName; size?: number }>()
 </script>
@@ -172,6 +173,27 @@ defineProps<{ name: IconName; size?: number }>()
     </template>
     <template v-else-if="name === 'activity'">
       <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </template>
+    <template v-else-if="name === 'graduation'">
+      <path d="m2 10 10-5 10 5-10 5-10-5Z" />
+      <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
+      <path d="M22 10v6" />
+    </template>
+    <template v-else-if="name === 'message'">
+      <path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L3 21l1.5-5.5A8.5 8.5 0 1 1 21 12Z" />
+      <path d="M8.5 11h7M8.5 14.5h4.5" />
+    </template>
+    <template v-else-if="name === 'send'">
+      <path d="M22 2 11 13" />
+      <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    </template>
+    <template v-else-if="name === 'trash'">
+      <path d="M3 6h18M8 6V4h8v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14" />
+    </template>
+    <template v-else-if="name === 'cpu'">
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+      <rect x="10" y="10" width="4" height="4" />
+      <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
     </template>
   </svg>
 </template>

@@ -62,7 +62,7 @@ function devCliBridgePlugin(): Plugin {
           body += chunk
         })
         req.on('end', () => {
-          let payload: { provider?: 'gemini' | 'codex'; prompt?: string; timeoutMs?: number; audioBase64?: string } = {}
+          let payload: { provider?: 'gemini' | 'codex'; prompt?: string; timeoutMs?: number; audioBase64?: string; model?: string; thinking?: string } = {}
           try {
             payload = JSON.parse(body || '{}')
           } catch {
@@ -98,17 +98,37 @@ function devCliBridgePlugin(): Plugin {
             }
             writeFileSync(join(tmpDir, 'answer.wav'), buf)
           }
+          const model = typeof payload.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(payload.model.trim()) ? payload.model.trim() : ''
+          const thinking = typeof payload.thinking === 'string' && ['off', 'low', 'medium', 'high', 'xhigh'].includes(payload.thinking) ? payload.thinking : ''
+          const env: NodeJS.ProcessEnv = { ...process.env }
+          if (provider === 'gemini' && thinking) {
+            const budgetMap: Record<string, number> = { off: 0, low: 2048, medium: 8192, high: 16384, xhigh: 24576 }
+            const levelMap: Record<string, string> = { off: 'LOW', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', xhigh: 'XHIGH' }
+            const cfg25 = { generateContentConfig: { thinkingConfig: { includeThoughts: thinking !== 'off', thinkingBudget: budgetMap[thinking] } } }
+            const cfgModern = { generateContentConfig: { thinkingConfig: { includeThoughts: true, thinkingLevel: levelMap[thinking] } } }
+            const customOverrides = model
+              ? [{ match: { model }, modelConfig: /^gemini-2(\.|-|$)/.test(model) ? cfg25 : cfgModern }]
+              : [
+                  { match: { model: 'chat-base-3' }, modelConfig: cfgModern },
+                  { match: { model: 'chat-base-2.5' }, modelConfig: cfg25 },
+                ]
+            const settingsFile = join(tmpDir, 'gemini-thinking-settings.json')
+            writeFileSync(settingsFile, JSON.stringify({ modelConfigs: { customOverrides } }))
+            env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = settingsFile
+          }
           const geminiInline = hasAudio
             ? 'Listen to @answer.wav as the candidate spoken answer and follow the JSON instructions on stdin only.'
             : 'Read the task from standard input and return the requested JSON only.'
+          const codexEffort = thinking ? (thinking === 'off' ? 'low' : thinking) : ''
           const rawArgs =
             provider === 'gemini'
-              ? ['--skip-trust', '-p', geminiInline, '--output-format', 'json']
-              : ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
+              ? ['--skip-trust', ...(model ? ['-m', model] : []), '-p', geminiInline, '--output-format', 'json']
+              : ['exec', ...(model ? ['-m', model] : []), ...(codexEffort ? ['-c', `model_reasoning_effort="${codexEffort}"`] : []), '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
           const launch = resolveCliLaunch(provider, rawArgs)
 
           const child = spawn(launch.command, launch.args, {
             cwd: tmpDir,
+            env,
             windowsHide: true,
             shell: launch.shell,
           })
