@@ -1,55 +1,116 @@
 # CardDrill · 简卡
 
-面向个人技术面试的本地优先刷卡桌面应用：八股基础、LeetCode 白板实战、项目深挖。题库是可编辑 Markdown，复习进度独立保存。
+**极轻、本地优先、一键安装的个人面试刷题桌面软件（Windows 独立 `.exe`，安装包仅 ~1.8 MB）。**
 
-## 开箱功能
+CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼的 180 题）**、**LeetCode 算法（模板卡 + Hot 100 高频 40 题）** 和 **个人项目深挖（追问链）** 统一收口到一套 **「原子得分点自测 + 得分点粒度遗忘调度算法 + 本地可编辑面试官 Skills（对接 `gemini` / `codex` CLI）」** 的离线桌面工作台中——零后端常驻进程、零账号登录、纯本地 Markdown 题库真源。
 
-- 原子得分点手动自测，Rubric-Weighted FSRS-Lite 透明排期；遗忘点加权、逾期、错题本与高频组卷。
-- 49 张起始卡：Java / MySQL / Redis / 网络与操作系统、Hot 100 代表题与模板、CutSieve 项目追问。
-- 考前速览、追问链、模拟面试、易忘点统计与 12 周热力图。
-- 可选本机 Gemini/Codex CLI 判分与追问、面经转卡、小林 CS-Base 蒸馏及遗忘诊断。没有 CLI 也可手动使用。
+---
 
-## 本地 Web 开发
+## 一键下载安装（Windows 桌面应用）
 
-```sh
+无需安装 Node.js、Python 或 Rust，下载后像普通软件一样双击安装，自动创建桌面快捷方式与开始菜单入口：
+
+| 平台 | 一键下载 | 安装包体积 | 运行内存 | 说明 |
+| :--- | :--- | :---: | :---: | :--- |
+| **Windows 10 / 11 (x64)** | **[下载最新版 CardDrill-Setup.exe](https://github.com/chauqaguno-design/CardDrill/releases/latest/download/CardDrill-Setup.exe)** | **~1.8 MB** | ~50 MB | Tauri 2 + NSIS 中文安装器，复用系统自带 WebView2 |
+| **全部历史版本** | **[GitHub Releases 列表](https://github.com/chauqaguno-design/CardDrill/releases)** | — | — | 查看更新日志与每次自动构建产物 |
+
+> **如何接入本地 AI 考官（可选，不装也能 100% 离线键盘刷题）**：
+> - 推荐 **Gemini CLI**：在终端运行 `npm i -g @google/gemini-cli` 并完成一次登录，回到软件右上角 **「CLI / 导入 / 设置」** 选中 `gemini` 即可；
+> - 同步兼容 **Codex CLI**：已安装 `@openai/codex` 时自动亮绿，一键切换即可使用。
+
+---
+
+## 软件界面与核心流程实拍
+
+### 1. 三栏高密度刷题台 · 原子得分点实时判分（内置 228 题）
+告别“看一眼觉得会了”的虚假记忆——每题拆解为 **3–5 条可检验原子得分点**，支持全键盘盲操勾选（答出 / 模糊 / 漏答），实时预览状态迁移与下次复习日期；左侧完整支持 **八股基础 / 算法 LeetCode / 项目深挖** 三板块及 **`↳ 链:` 追问链**。
+
+![CardDrill 三栏工作台：228 题目录树与原子得分点实时自测](docs/images/01-studio-review.png)
+
+### 2. LeetCode 白板计时 + AI 考官审思路/代码
+算法卡内置 **15 / 20 / 30 分钟白板计时器**、无自动补全代码框、力扣原题直达链接、`独立 AC / 看提示 AC / 未做出` 独立度记录与 6 类卡壳标签；可切换 **「作答让 Gemini 判分」**（Windows 按 `Win + H` 可直接免费语音口述），由算法面试官 Skill 审查不变量、边界条件与时空复杂度并自动勾分。
+
+![CardDrill LeetCode 白板模式：计时器、代码作答、AI 考官判分与卡壳标注](docs/images/02-leetcode-whiteboard.png)
+
+### 3. 6 套护眼主题 + 统计与遗忘诊断
+支持 **自动 / 浅色 / 深色 / 暖色 / 阅读 / 夜读** 6 套主题与 `85%–130%` 字号缩放；统计页汇总 12 周学习热力图、三板块掌握度、**Top 15 易忘得分点**、**LeetCode 题型 × 卡壳矩阵**，支持一键调用 `diagnose-forgetting.md` Skill 生成 **今日遗忘清零处方** 并直接拉起特训轮次。
+
+![CardDrill 深色主题：12 周热力图、三板块统计与遗忘清零诊断](docs/images/03-dark-stats.png)
+
+---
+
+## 内置 228 张精炼卡片一览（开箱即刷）
+
+全部卡片以纯 Markdown 保存在本地 `deck/cards/` 目录，**支持在软件内直接新建/编辑，也支持任意 Markdown / Obsidian 编辑器修改后点 `↻` 秒同步**。
+
+| 板块 | 分类模块 | 卡片数 | 核心追问链 (`链:`) 覆盖 |
+| :--- | :--- | ---: | :--- |
+| **📚 八股基础**（180 题） | `1.1 Java 基础与并发` | **28** | Java 基础与集合、HashMap、ConcurrentHashMap、锁与 synchronized、volatile/JMM、CAS/AQS、线程池与 ThreadLocal |
+| | `1.2 MySQL` | **28** | B+ 树与索引优化、MVCC 与事务隔离、锁机制与死锁、redo/undo/binlog 两阶段提交、Buffer Pool 与主从复制 |
+| | `1.3 Redis` | **26** | 数据结构与底层编码、单线程/多线程 IO、RDB/AOF 持久化、缓存一致性、穿透击穿雪崩与淘汰、主从哨兵 Cluster 与分布式锁 |
+| | `1.4 JVM` | **16** | 内存区域与对象布局、可达性分析与三色标记、CMS/G1/ZGC、类加载与双亲委派、OOM 与线上调优排查 |
+| | `1.5 计算机网络` | **24** | TCP 三次握手与四次挥手、可靠传输与拥塞控制、HTTP/1.1→2→3(QUIC)、HTTPS/TLS 握手、DNS 与输入 URL 全过程 |
+| | `1.6 操作系统` | **20** | 进程线程协程与调度、虚拟内存与 TLB/MESI、select/poll/epoll 与 Reactor、零拷贝/PageCache 与死锁 |
+| | `1.7 Spring 与消息队列` | **24** | IoC/AOP 与三级缓存循环依赖、事务传播与失效场景、自动装配、MQ 不丢失/幂等/顺序消息、Kafka 高吞吐与积压治理 |
+| | `1.8 分布式与系统设计` | **14** | CAP/BASE、Raft、雪花算法、一致性 Hash、分布式事务、限流熔断、秒杀/短链/延迟任务/大文件分片 |
+| **💻 算法 LeetCode**（40 题） | 模板卡 + Hot 100 高频 | **40** | **4 张题型模板卡**（二分/滑窗/单调栈/背包）+ **36 道经典高频原题**（数组哈希、链表树图、DP 回溯、二分贪心堆栈） |
+| **🚀 项目深挖**（8 题） | `CutSieve` 示范项目 | **8** | Agent Harness、上下文帧卸载与压缩、FTS5 vs 向量取舍、FFmpeg 渲染验收、异步状态恢复（可直接按此格式扩展自己的简历项目） |
+| **合计** | **全库唯一 ID，0 重复** | **228** | 每张卡片均自带 **3–5 条原子得分点 + 精炼解析** |
+
+---
+
+## 核心工程亮点
+
+1. **得分点加权遗忘调度算法（Rubric-Weighted FSRS-Lite）**（[scheduler.ts](src/core/scheduler.ts)）
+   - 追踪每条原始得分点的累计漏答次数 `rubricMissCounts[i]`，曾遗忘 ≥ 2 次的顽固点自动获得 `1.5×` 加权并标红提醒 **`⚠ 易忘×N`**；
+   - LeetCode 卡叠加独立度系数（`独立 AC 1.0` / `看提示 0.8` / `未做出 0.45`）与白板超时衰减，且记忆间隔上限收紧至 30 天（八股/项目 90 天）防止长时间不写代码手生；
+   - 按 `Urgency` 紧迫度公式自动排定每日复习队列与「遗忘清零特训」。
+2. **5 份可编辑本地面试官 `skills/*.md`**（[deck/skills/](deck/skills/)）
+   - `interviewer-bagu.md`、`interviewer-algo.md`、`interviewer-project.md`、`distill-xiaolin.md`、`diagnose-forgetting.md`；
+   - 可在软件内直接微调提示词（例如针对特定大厂提高追问严格度），**无需重新编译安装包**；
+   - 每次 AI 判分除返回结构化得分点判定外，还会附带 **1 个最致命二层追问**，点一下 **「+ 加入当前追问链」** 即可永久写入原 Markdown 文件。
+3. **面经一键转卡 + 小林 `CS-Base` 仓库蒸馏**
+   - **面经转卡**：粘贴牛客/个人复盘文本 → CLI 拆卡并自动做相似度去重，命中已有题自动给原题 **`freq + 1`**；
+   - **小林 `CS-Base` 蒸馏**：在软件内一键克隆或关联本地 [`xiaolincoder/CS-Base`](https://github.com/xiaolincoder/CS-Base) 仓库，按章节蒸馏出新的得分点卡片（尊重版权，不内置第三方原文全文）。
+4. **考前 30 分钟急救 + 轻量结构化模拟面试**
+   - **考前急救**：紧凑速览项目卡 + 高危漏答得分点，上下键极速过一遍，不污染复习间隔；
+   - **模拟面试**：按配比抽题（如 `2 八股 + 1 项目 + 1 算法`），结束后生成评分卡并一键将漏点写入遗忘队列。
+
+---
+
+## 全键盘盲操快捷键
+
+| 按键 | 动作 |
+| :--- | :--- |
+| `1` – `9` | 勾选 / 取消第 N 条原子得分点（答出） |
+| `Shift + 1..9` | 标记 / 取消第 N 条得分点为「模糊」 |
+| `A` | 全部答出（全中） |
+| `Space` | 展开 / 收起「完整答案」 |
+| `G` / `Ctrl + Enter` | 触发本机 `gemini` / `codex` CLI 考官判分 |
+| `Enter` | 提交当前卡片并切到下一题 |
+| `↑` / `↓` | 返回上一题复核 / 跳过当前题 |
+| `/` | 聚焦顶部全局搜索框 |
+
+---
+
+## 本地开发与自动构建
+
+```powershell
+# 克隆并启动前端开发预览（含 /__dev_cli 本地 CLI 调试桥接）
+git clone https://github.com/chauqaguno-design/CardDrill.git
+cd CardDrill
 npm ci
 npm run dev
+
+# 全量测试（24/24）与类型/生产构建
 npm test
 npm run build
+
+# 若本机装有 Rust + MSVC，可直接构建本地 Windows 安装包（~1.8 MB）
+npm run tauri build -- --bundles nsis
 ```
 
-浏览器访问 http://127.0.0.1:5176。Web 模式通过 localStorage 保存进度、编辑的卡片和 Skill；Vite 开发服务器可调用本机 CLI。静态部署不具备本机文件系统及 CLI 能力。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.1.1 && git push origin v0.1.1`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。
 
-## 桌面开发（Windows）
-
-安装 Rust stable、Visual Studio Build Tools 的 Desktop development with C++ 工作负载及 WebView2 Runtime 后，运行：
-
-```sh
-npm run tauri dev
-npm run tauri build
-```
-
-首启将默认题库复制到应用数据目录下的 `deck/`。通过设置选择其他题库文件夹；每个题库的进度保存到 `.carddrill/progress.json`，写入采用临时文件替换。请使用备份功能或自行备份整个目录。
-
-## 可选本地 CLI
-
-安装并按各 CLI 官方指引完成认证（CLI 可能需要联网并产生模型服务费用）：
-
-```sh
-npm install -g @google/gemini-cli
-npm install -g @openai/codex
-gemini --version
-codex --version
-```
-
-重启 CardDrill 后在设置中切换提供商。AI 判分仅为建议，确认前可手动修正；CLI 超时或无效 JSON 不影响正常手动刷题。作答、代码和所选章节将交给所选 CLI 处理，请勿提交不允许发送给模型服务的资料。
-
-## 小林 CS-Base 工作流
-
-安装 Git 后，在桌面端选择已有 `xiaolincoder/CS-Base` 目录或一键同步至题库的 `sources/CS-Base`。选择 network/os/mysql/redis 章节，蒸馏为带原子得分点和追问链的简短 Markdown 卡片；人工核对再保存。应用不分发第三方章节全文。
-
-## 一键生成 Windows 安装器
-
-GitHub 仓库 → **Actions → Windows installer → Run workflow**（或创建 `v*` 标签）。工作流在 Windows runner 安装依赖、测试、构建 Web 前端，再用 Tauri 官方 Action 构建 NSIS 安装器。下载构建结果中的 **CardDrill-Setup** artifact，解压并双击 `CardDrill-Setup.exe`。
-
-无需本机 Rust 即可安装 CI 产物；未签名安装器可能出现 Windows SmartScreen 提示。安装包设计目标约 6–10 MB，实际大小以 CI 产物为准。
+完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。

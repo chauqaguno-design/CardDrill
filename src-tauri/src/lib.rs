@@ -63,11 +63,44 @@ fn markdown_files(root: &Path) -> Vec<(String, PathBuf)> {
         .filter_map(|e| Some((e.path().strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"), e.path().to_path_buf()))).collect();
     files.sort_by(|a,b| a.0.cmp(&b.0)); files
 }
+fn split_card_blocks(text: &str) -> Vec<&str> {
+    let mut starts = Vec::new();
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("## ") { starts.push(offset); }
+        offset += line.len();
+    }
+    starts.iter().enumerate().map(|(i, &s)| {
+        let e = starts.get(i + 1).copied().unwrap_or(text.len());
+        text[s..e].trim()
+    }).collect()
+}
+fn card_key(block: &str) -> &str {
+    block.lines().next().unwrap_or("").trim_start_matches("## ").split_whitespace().next().unwrap_or("")
+}
 fn install_defaults(source: &Path, target: &Path) -> Result<()> {
     fs::create_dir_all(target).map_err(err)?;
     for (rel, path) in markdown_files(source) {
-        let dest = target.join(rel);
-        if !dest.exists() { atomic_write(&dest, &fs::read(path).map_err(err)?)?; }
+        let dest = target.join(&rel);
+        if !dest.exists() {
+            atomic_write(&dest, &fs::read(path).map_err(err)?)?;
+        } else if rel.starts_with("cards/") {
+            if let (Ok(src_txt), Ok(dst_txt)) = (fs::read_to_string(&path), fs::read_to_string(&dest)) {
+                let existing: std::collections::HashSet<&str> = split_card_blocks(&dst_txt).into_iter().map(card_key).filter(|k| !k.is_empty()).collect();
+                let missing: Vec<&str> = split_card_blocks(&src_txt).into_iter().filter(|b| {
+                    let k = card_key(b);
+                    !k.is_empty() && !existing.contains(k)
+                }).collect();
+                if !missing.is_empty() {
+                    let merged = format!("{}\n\n{}\n", dst_txt.trim_end(), missing.join("\n\n"));
+                    atomic_write(&dest, merged.as_bytes())?;
+                }
+            }
+        }
+    }
+    let legacy = target.join("cards/1.八股基础/1.4 计算机网络与操作系统.md");
+    if legacy.is_file() && target.join("cards/1.八股基础/1.5 计算机网络.md").is_file() && target.join("cards/1.八股基础/1.6 操作系统.md").is_file() {
+        if fs::metadata(&legacy).map(|m| m.len() < 4096).unwrap_or(false) { let _ = fs::remove_file(&legacy); }
     }
     Ok(())
 }
