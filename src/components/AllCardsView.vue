@@ -10,13 +10,16 @@ const d = useDrill()
   <section class="wide-view">
     <div class="view-heading">
       <div>
-        <span class="eyebrow">题库管理</span>
+        <span class="eyebrow">题库管理 · {{ d.scopeLabel }}</span>
         <h1><Icon name="layers" :size="22" /> 全部题目</h1>
-        <p>{{ d.filteredCards.length }} / {{ d.cards.length }} 道卡片<span v-if="d.category"> · {{ d.category }}</span><span v-if="d.chain"> · 链: {{ d.chain }}</span></p>
+        <p>当前展示 {{ d.filteredCards.length }} 题（本区共 {{ d.scopedCards.length }} 题，全库共 {{ d.cards.length }} 题）</p>
       </div>
       <div class="inline-actions">
-        <button v-if="d.chain" @click="d.startRound('chain'); d.view = 'review'">专项练习</button>
-        <button class="primary" @click="d.openToolbox('editor')"><Icon name="plus" :size="14" /> 新建卡片</button>
+        <button v-if="d.filteredCards.length" class="primary" @click="d.practiceFiltered('chapter_order')">
+          <Icon name="cards" :size="14" /> 开始背当前 {{ d.filteredCards.length }} 题
+        </button>
+        <button v-if="d.pillar || d.category || d.chain" @click="d.clearFilters(true)">查看全库 {{ d.cards.length }} 题</button>
+        <button @click="d.openToolbox('editor')"><Icon name="plus" :size="14" /> 新建卡片</button>
       </div>
     </div>
 
@@ -24,7 +27,7 @@ const d = useDrill()
       <label>搜索 <input v-model="d.query" placeholder="题目、关键词、ID" /></label>
       <label>状态 <select v-model="d.mastery"><option value="">全部</option><option v-for="(label, status) in statusLabels" :key="status" :value="status">{{ label }}</option></select></label>
       <label class="check-label"><input type="checkbox" v-model="d.highFreqOnly" /> 仅高频</label>
-      <button @click="d.clearFilters">重置筛选</button>
+      <button @click="d.clearFilters(false)">重置筛选</button>
     </div>
 
     <div class="panel table-wrap">

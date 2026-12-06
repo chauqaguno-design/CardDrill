@@ -131,6 +131,7 @@ export type RoundPreset =
   | 'bagu_only'
   | 'leetcode_only'
   | 'project_only'
+  | 'chapter_order'
   | 'chain'
   | 'custom'
 

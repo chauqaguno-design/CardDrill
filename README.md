@@ -23,8 +23,8 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 
 ## 软件界面与核心流程实拍
 
-### 1. 三栏高密度刷题台 · 原子得分点与手册级解析（内置 228 题）
-告别“看一眼觉得会了”的虚假记忆——默认**隐藏得分点防剧透**，独立回忆后按 `Space` 展开 **3–5 条原子得分点**盲操勾选（答出 / 模糊 / 漏答），实时预览状态迁移与下次复习日期；180 道八股题均经 Gemini 深度润色，内置 **Markdown 对比表、ASCII 流程图与「💡 面试追问点」提示卡片**，左侧支持 **八股基础 / 算法 LeetCode / 项目深挖** 三板块及 **`↳ 链:` 追问链**。
+### 1. 三分区彻底隔离 · 选章节直接背八股 + 多项目独立建组（内置 228 题）
+告别把八股、算法、项目搅成一锅粥——左侧将 **🚀 项目深挖（支持 `+ 新建项目` 多项目独立隔离）**、**💻 算法 LeetCode（独立分区与统计）**、**📚 八股基础（8 大章节选章即刷）** 完全拆开；点任意八股章节（如 `1.2 MySQL`）直接进入该章 **「按章节顺序全刷」**，顶栏实时只统计当前分区进度；默认隐藏得分点防剧透，180 道八股题均经 Gemini 深度润色，内置 **Markdown 对比表、ASCII 流程图与「💡 面试追问点」提示卡片**。
 
 ![CardDrill 三栏工作台：228 题目录树与原子得分点实时自测](docs/images/01-studio-review.png)
 
@@ -111,6 +111,6 @@ npm run build
 npm run tauri build -- --bundles nsis
 ```
 
-推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.1.2 && git push origin v0.1.2`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.1.3 && git push origin v0.1.3`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
 
 完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。

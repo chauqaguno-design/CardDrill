@@ -4,8 +4,16 @@ export const pillarLabels: Record<CardPillar, string> = { bagu: '八股基础', 
 export const statusLabels: Record<MasteryStatus, string> = { wrong: '答错', fuzzy: '有小瑕疵', mastered: '答对', unseen: '未掌握' }
 export const statusSymbols: Record<MasteryStatus, string> = { wrong: '✗', fuzzy: '●', mastered: '✓', unseen: '○' }
 export const presetLabels: Record<RoundPreset, string> = {
-  balanced: '日常均衡 10题', due_and_wrong: '复习队列', forgetting_clear: '遗忘清零',
-  wrong_book: '错题本', bagu_only: '只刷八股', leetcode_only: '只刷算法', project_only: '只刷项目', chain: '追问链专项', custom: '自选题目'
+  due_and_wrong: '智能抽 10 题（遗忘优先）',
+  chapter_order: '按章节顺序全刷',
+  forgetting_clear: '遗忘清零特训',
+  wrong_book: '仅刷错题本',
+  bagu_only: '八股智能 10 题',
+  leetcode_only: '算法智能 10 题',
+  project_only: '项目智能 10 题',
+  chain: '追问链顺序专项',
+  balanced: '三板块综合 10 题',
+  custom: '自选题目'
 }
 export const themes: { id: ThemeId; name: string }[] = [
   { id: 'auto', name: '自动' }, { id: 'light', name: '浅色' }, { id: 'dark', name: '深色' },

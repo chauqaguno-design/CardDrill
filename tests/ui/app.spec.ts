@@ -128,4 +128,53 @@ describe('CardDrill 工作台',()=>{
     expect((await getPlatformBridge().loadDeck()).files.some(f=>f.content.includes('测试追问：进一步解释关键机制？'))).toBe(true)
     expect(w.find('.follow-up').exists()).toBe(false)
   })
+  it('isolates bagu chapters, LeetCode and projects into separate study queues and scoped counts',async()=>{
+    const w=await mountApp()
+    // Default boots strictly into 八股基础 (180), never mixing LeetCode or CutSieve
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('八股基础 180')
+    expect(w.findAll('.queue-card .queue-meta > span:first-child').every(s=>s.text().startsWith('后端-'))).toBe(true)
+
+    // Clicking a single bagu chapter directly starts reciting that chapter in order
+    await w.get('[data-bagu-chapter="1.2 MySQL"]').trigger('click')
+    await nextTick()
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('1.2 MySQL 28')
+    const mysqlIds=w.findAll('.queue-card .queue-meta > span:first-child').map(s=>s.text())
+    expect(mysqlIds).toHaveLength(28)
+    expect(mysqlIds.every(id=>id.startsWith('后端-MySQL-'))).toBe(true)
+
+    // Clicking 算法 LeetCode isolates stats and queue to LeetCode only
+    await w.get('[data-pillar-section="leetcode"]').trigger('click')
+    await nextTick()
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('算法 LeetCode 40')
+    expect(w.findAll('.queue-card .queue-meta > span:first-child').every(s=>s.text().startsWith('LC-') || s.text().startsWith('TPL-'))).toBe(true)
+
+    // Clicking CutSieve project isolates stats and queue strictly to CutSieve
+    await w.get('[data-project-item="CutSieve"]').trigger('click')
+    await nextTick()
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('项目 · CutSieve 8')
+    expect(w.findAll('.queue-card .queue-meta > span:first-child').every(s=>s.text().startsWith('CS-'))).toBe(true)
+  })
+  it('creates an independent second project deck isolated from CutSieve',async()=>{
+    const w=await mountApp()
+    await w.get('[data-testid="new-project-btn"]').trigger('click')
+    await nextTick()
+    const body=document.body
+    const setInput=(selector:string,value:string)=>{
+      const el=body.querySelector(selector) as HTMLInputElement|HTMLTextAreaElement
+      el.value=value
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+    setInput('[data-testid="project-name-input"]','OrderWeave')
+    setInput('[data-testid="project-subtitle-input"]','分布式订单与库存一致性实践')
+    setInput('[data-testid="project-title-input"]','OrderWeave 如何保证高并发扣库存不超卖？')
+    setInput('[data-testid="project-rubric-input"]','Redis Lua 原子预扣库存\nMQ 异步削峰落库\n数据库条件更新防负数兜底')
+    setInput('[data-testid="project-answer-input"]','分层削峰 + Lua 原子预扣 + MySQL `count > 0` 兜底。')
+    ;(body.querySelector('[data-testid="create-project-submit"]') as HTMLButtonElement).click()
+    await flushPromises();await nextTick()
+    expect(w.find('[data-project-item="CutSieve"]').exists()).toBe(true)
+    expect(w.find('[data-project-item="OrderWeave"]').exists()).toBe(true)
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('项目 · OrderWeave 1')
+    expect(w.findAll('.queue-card')).toHaveLength(1)
+    expect(w.text()).toContain('OrderWeave 如何保证高并发扣库存不超卖？')
+  })
 })

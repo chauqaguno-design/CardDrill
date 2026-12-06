@@ -70,6 +70,7 @@ export function buildReviewRound(cards: Card[], progressMap: Record<string, Card
   const t = options.todayIso ?? today(), size = Math.max(0, Math.floor(options.size ?? 10))
   const filtered = cards.filter(c => (!options.pillar || c.pillar === options.pillar) && (!options.category || c.category === options.category) && (!options.chain || c.chain === options.chain) && (!options.cardIds || options.cardIds.includes(c.id)))
   const sorted = ranked(filtered, progressMap, t)
+  if (preset === 'chapter_order') return [...filtered].sort((a,b) => a.sourcePath.localeCompare(b.sourcePath) || a.orderInFile - b.orderInFile)
   if (preset === 'chain') return filtered.filter(c => !!c.chain).sort((a,b) => a.sourcePath.localeCompare(b.sourcePath) || a.orderInFile - b.orderInFile).slice(0, size)
   if (preset === 'balanced') {
     const quotas = ([['bagu',0.5],['leetcode',0.3],['project',0.2]] as const).map(([pillar,ratio]) => ({pillar,n:Math.floor(size*ratio),remainder:size*ratio-Math.floor(size*ratio)}))

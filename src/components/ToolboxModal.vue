@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import type { Card, CardPillar, DistilledCardDraft, SkillId } from '../core'
 import { useDrill, type ToolboxTab } from '../composables/useCardDrill'
 import { pillarLabels, skillIds } from '../composables/uiLabels'
@@ -7,19 +7,31 @@ import Icon, { type IconName } from './Icon.vue'
 
 const d = useDrill()
 const tabs: { id: ToolboxTab; icon: IconName; label: string }[] = [
+  { id: 'project', icon: 'rocket', label: '新建项目卡组' },
+  { id: 'editor', icon: 'sparkles', label: '新建/编辑卡片' },
   { id: 'mianjing', icon: 'inbox', label: '面经一键转卡' },
   { id: 'xiaolin', icon: 'book-open', label: '小林 CS-Base 蒸馏' },
-  { id: 'editor', icon: 'sparkles', label: '新建/编辑卡片' },
   { id: 'settings', icon: 'brain', label: 'Skills & CLI 设置' }
 ]
 const notes = ref(''), chapter = ref(''), chapterText = ref(''), busy = ref(false), error = ref('')
 const drafts = ref<{ draft: DistilledCardDraft; match?: Card | null; selected: boolean }[]>([])
 const form = ref({ title: '', pillar: 'bagu' as CardPillar, category: '', chain: '', freq: 1, tags: '', rubric: '', answer: '', difficulty: '' as '' | 'Easy' | 'Medium' | 'Hard', lcSlug: '' })
+const projectForm = ref({ name: '', subtitle: '', chain: '架构与取舍', title: '', rubric: '', answer: '' })
 const skill = ref<SkillId>('interviewer-bagu'), skillText = ref('')
+
+const existingCategories = computed(() => [...new Set(d.cards.filter(c => c.pillar === form.value.pillar).map(c => c.category))])
+
 watch(() => [d.modal, d.editing], () => {
   error.value = ''; drafts.value = []
   const c = d.editing
-  if (d.modal === 'editor') form.value = { title: c?.title ?? '', pillar: c?.pillar ?? 'bagu', category: c?.category ?? d.category ?? '', chain: c?.chain ?? '', freq: c?.freq ?? 1, tags: c?.tags.join(', ') ?? '', rubric: c?.rubric.join('\n') ?? '', answer: c?.answer ?? '', difficulty: c?.difficulty ?? '', lcSlug: c?.lcSlug ?? '' }
+  if (d.modal === 'editor') {
+    const defaultPillar = c?.pillar ?? (d.pillar || 'bagu')
+    const defaultCat = c?.category ?? (d.pillar === defaultPillar ? d.category : '')
+    form.value = { title: c?.title ?? '', pillar: defaultPillar, category: defaultCat, chain: c?.chain ?? '', freq: c?.freq ?? 1, tags: c?.tags.join(', ') ?? '', rubric: c?.rubric.join('\n') ?? '', answer: c?.answer ?? '', difficulty: c?.difficulty ?? '', lcSlug: c?.lcSlug ?? '' }
+  }
+  if (d.modal === 'project') {
+    projectForm.value = { name: '', subtitle: '', chain: '架构与取舍', title: '', rubric: '', answer: '' }
+  }
 }, { immediate: true })
 watch(() => [skill.value, d.snapshot?.skills], () => skillText.value = d.snapshot?.skills[skill.value] ?? '', { immediate: true })
 async function task(fn: () => Promise<void>) {
@@ -57,6 +69,15 @@ async function saveCard() {
     d.notify('卡片已保存'); d.modal = null
   })
 }
+async function saveProject() {
+  await task(async () => {
+    const pf = projectForm.value
+    const rubric = pf.rubric.split('\n').map(x => x.trim()).filter(Boolean)
+    if (!pf.name.trim() || !pf.title.trim() || !rubric.length || !pf.answer.trim()) throw Error('项目名、首张深挖题干、得分点和答案不能为空')
+    await d.createProjectDeck({ name: pf.name, subtitle: pf.subtitle, chain: pf.chain, title: pf.title, rubric, answer: pf.answer })
+    d.modal = null
+  })
+}
 async function pickDeck() { await task(async () => { const path = await d.bridge.pickDeckDirectory(); if (path) { const next = await d.bridge.loadProgress(); next.settings.deckDir = path; Object.assign(d.store, next); await d.refresh(); d.startRound(); d.notify('已切换题库') } }) }
 async function saveSkill() { await task(async () => { await d.bridge.saveSkill(skill.value, skillText.value); await d.refresh(); d.notify('Skill 已保存') }) }
 async function importFile(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; if (file && window.confirm('恢复备份将覆盖当前复习进度与设置，确定继续？')) await task(() => d.restore(file)) }
@@ -78,7 +99,20 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
           </button>
         </div>
         <div class="modal-body scroll-area">
-          <template v-if="d.modal === 'mianjing'">
+          <template v-if="d.modal === 'project'">
+            <h3>新建独立简历项目卡组</h3>
+            <p class="muted">每个项目拥有独立的 Markdown 文件、统计计数与复习队列，与其他项目及八股/算法完全隔离。</p>
+            <div class="form-grid">
+              <label>项目名称<input v-model="projectForm.name" data-testid="project-name-input" placeholder="例如 OrderWeave / 秒杀交易引擎" /></label>
+              <label>一句话简介<input v-model="projectForm.subtitle" data-testid="project-subtitle-input" placeholder="例如 分布式订单与库存一致性实践" /></label>
+            </div>
+            <label class="field-label">首条追问链<input v-model="projectForm.chain" placeholder="例如 架构与取舍 / 高并发保障" /></label>
+            <label class="field-label">首张深挖题干<input v-model="projectForm.title" data-testid="project-title-input" placeholder="例如 这个项目的核心架构演进与技术选型取舍是什么？" /></label>
+            <label class="field-label">原子得分点（每行一条）<textarea v-model="projectForm.rubric" data-testid="project-rubric-input" rows="4" placeholder="背景与核心瓶颈&#10;关键架构选型及对比备选方案&#10;量化压测或线上指标结果" /></label>
+            <label class="field-label">完整答案（Markdown）<textarea v-model="projectForm.answer" data-testid="project-answer-input" rows="4" placeholder="按 STAR / 方案权衡 / 量化收益写出清晰结构…" /></label>
+            <button class="primary" data-testid="create-project-submit" :disabled="busy" @click="saveProject"><Icon name="rocket" :size="14" /> 创建项目并进入刷卡</button>
+          </template>
+          <template v-else-if="d.modal === 'mianjing'">
             <h3>从面经沉淀高频题</h3>
             <p class="muted">粘贴面试复盘，自动查找相似卡片。确认后命中题频次 +1，新题写入 Markdown。</p>
             <textarea v-model="notes" rows="8" placeholder="粘贴面经，或手动输入题干（一行一题）…" />
@@ -107,7 +141,7 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
                 <template v-else>
                   <div class="form-grid">
                     <label>板块<select v-model="item.draft.pillar"><option v-for="(l, id) in pillarLabels" :key="id" :value="id">{{ l }}</option></select></label>
-                    <label>分类<input v-model="item.draft.category" /></label>
+                    <label>分类/项目<input v-model="item.draft.category" /></label>
                   </div>
                   <label class="field-label">题干<input v-model="item.draft.title" /></label>
                   <label class="field-label">得分点<textarea :value="item.draft.rubric.join('\n')" @change="updatePoints(item, $event)" rows="3" /></label>
@@ -122,7 +156,10 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
             <label class="field-label">题干 <input v-model="form.title" placeholder="请输入问题" /></label>
             <div class="form-grid">
               <label>板块<select v-model="form.pillar" :disabled="!!d.editing"><option v-for="(l, id) in pillarLabels" :key="id" :value="id">{{ l }}</option></select></label>
-              <label>分类<input v-model="form.category" :disabled="!!d.editing" placeholder="例如 Java 基础" /></label>
+              <label>{{ form.pillar === 'project' ? '所属项目' : form.pillar === 'leetcode' ? '算法题型' : '八股章节' }}
+                <input v-model="form.category" :disabled="!!d.editing" list="card-category-suggestions" :placeholder="form.pillar === 'project' ? '例如 CutSieve' : '例如 1.2 MySQL'" />
+                <datalist id="card-category-suggestions"><option v-for="cat in existingCategories" :key="cat" :value="cat" /></datalist>
+              </label>
               <label>追问链<input v-model="form.chain" /></label>
               <label>频次<input type="number" min="1" v-model.number="form.freq" /></label>
             </div>

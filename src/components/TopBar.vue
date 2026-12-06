@@ -15,8 +15,10 @@ async function refresh() {
         <span class="brand-mark"><Icon name="brand" :size="16" /></span>
         CardDrill <span class="brand-cn">· 简卡</span>
       </div>
-      <div class="top-counts">
-        <span class="stat-chip">总题 <b>{{ d.cards.length }}</b></span>
+      <div class="top-counts" data-testid="scoped-counts">
+        <span :class="['scope-chip', d.pillar ? 'pillar-' + d.pillar : '']" :title="'当前统计范围：' + d.scopeLabel">
+          {{ d.scopeLabel }} <b>{{ d.counts.total }}</b>
+        </span>
         <span class="stat-chip is-wrong"><i class="mastery-dot wrong" />答错 <b>{{ d.counts.wrong }}</b></span>
         <span class="stat-chip is-fuzzy"><i class="mastery-dot fuzzy" />瑕疵 <b>{{ d.counts.fuzzy }}</b></span>
         <span class="stat-chip is-mastered"><i class="mastery-dot mastered" />答对 <b>{{ d.counts.mastered }}</b></span>
@@ -24,7 +26,7 @@ async function refresh() {
       </div>
       <label class="search-box">
         <Icon name="search" :size="14" />
-        <input id="global-search" v-model="d.query" placeholder="搜索题目、关键词…" aria-label="全局搜索" />
+        <input id="global-search" v-model="d.query" placeholder="搜索当前分区题目、关键词…" aria-label="全局搜索" />
         <kbd>/</kbd>
       </label>
       <button class="icon-button" @click="refresh" title="刷新题库">
@@ -37,6 +39,17 @@ async function refresh() {
       </button>
     </div>
     <div class="top-sub">
+      <div class="pillar-strip" aria-label="分板块独立题量">
+        <button :class="['pillar-pill', 'pillar-bagu', { selected: d.pillar === 'bagu' }]" data-quick-pillar="bagu" @click="d.selectGroup('bagu')">
+          <Icon name="book" :size="12" /> 八股 <b>{{ d.pillarTotals.bagu }}</b>
+        </button>
+        <button :class="['pillar-pill', 'pillar-leetcode', { selected: d.pillar === 'leetcode' }]" data-quick-pillar="leetcode" @click="d.selectGroup('leetcode')">
+          <Icon name="code" :size="12" /> LeetCode <b>{{ d.pillarTotals.leetcode }}</b>
+        </button>
+        <button :class="['pillar-pill', 'pillar-project', { selected: d.pillar === 'project' }]" data-quick-pillar="project" @click="d.selectGroup('project')">
+          <Icon name="rocket" :size="12" /> 项目 <b>{{ d.pillarTotals.project }}</b>
+        </button>
+      </div>
       <span class="sync-label">
         <span class="sync-check"><Icon name="check" :size="13" /></span>
         {{ d.snapshot ? '已同步 ' + new Date(d.snapshot.syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '正在同步…' }}
