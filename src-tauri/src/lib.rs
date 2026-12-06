@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 use walkdir::WalkDir;
 
 type Result<T> = std::result::Result<T, String>;
-const SKILLS: [&str; 5] = ["interviewer-bagu", "interviewer-algo", "interviewer-project", "distill-xiaolin", "diagnose-forgetting"];
+const SKILLS: [&str; 6] = ["interviewer-bagu", "interviewer-algo", "interviewer-project", "distill-xiaolin", "diagnose-forgetting", "plan-daily"];
 static SEQ: AtomicU64 = AtomicU64::new(0);
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn unique() -> String {
@@ -110,8 +110,7 @@ fn install_defaults(source: &Path, target: &Path) -> Result<()> {
                 let dst_txt = String::from_utf8_lossy(&dst_bytes);
                 let is_legacy_bagu = rel.starts_with("cards/1.八股基础/")
                     && prev_hash.is_none()
-                    && !dst_txt.contains("面试追问点")
-                    && src_txt.len() > dst_txt.len().saturating_mul(2);
+                    && (!dst_txt.contains("面试追问点") || !dst_txt.contains("- related:"));
                 if (prev_hash.as_deref() == Some(dst_hash.as_str()) && dst_hash != src_hash) || is_legacy_bagu {
                     let src_keys: std::collections::HashSet<&str> = split_card_blocks(&src_txt).into_iter().map(card_key).filter(|k| !k.is_empty()).collect();
                     let user_extras: Vec<&str> = split_card_blocks(&dst_txt).into_iter().filter(|b| {

@@ -1,7 +1,7 @@
 import type { AppSettings, CliAvailability, CliProvider, DeckSnapshot, MarkdownFileEntry, PlatformBridge, ProgressStore, SkillId } from '../core/types'
 const PROGRESS = 'carddrill_progress_v1', FILES = 'carddrill_custom_files_v1', SKILLS = 'carddrill_custom_skills_v1'
 const bundled = import.meta.glob('../../deck/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string,string>
-const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting']
+const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting','plan-daily']
 const now = () => new Date().toISOString()
 export function createDefaultProgressStore(): ProgressStore {
   return { version:1, updatedAt:now(), cards:{}, settings:{ theme:'auto',fontScale:100,roundSize:10,cliProvider:'gemini' }, dailyActivity:{} }

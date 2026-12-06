@@ -18,6 +18,49 @@ export type SkillId =
   | 'interviewer-project'
   | 'distill-xiaolin'
   | 'diagnose-forgetting'
+  | 'plan-daily'
+
+export type LearningStage = 'learn' | 'review' | 'consolidate'
+
+export interface RelatedLink {
+  id: string
+  reason?: string
+}
+
+export interface DailyPlanQuotas {
+  baguLearn: number
+  baguReviewCap: number
+  leetcode: number
+  project: number
+  focusCategory?: string
+}
+
+export interface DailyPlanBlock {
+  id: string
+  title: string
+  pillar: CardPillar
+  stage: LearningStage | 'mixed'
+  cardIds: string[]
+  rationale?: string
+}
+
+export interface DailyPlan {
+  date: string
+  quotas: DailyPlanQuotas
+  blocks: DailyPlanBlock[]
+  summary: string
+  aiRationale?: string
+  adaptedBy: 'algorithm' | 'gemini' | 'codex'
+  updatedAt: string
+}
+
+export interface DailyPlanAdaptation {
+  summary: string
+  rationale: string
+  focusCategory?: string
+  adjustedQuotas: DailyPlanQuotas
+  priorityCardIds: string[]
+}
 
 export interface Card {
   /** Stable ID, e.g. 后端-Java-19, LC-146, CS-01 */
@@ -43,6 +86,10 @@ export interface Card {
   sourcePath: string
   /** Optional source attribution, e.g. "小林CS-Base/mysql/mvcc.md" */
   sourceRef?: string
+  /** Ordered prerequisite card IDs to learn before this card */
+  prereqs?: string[]
+  /** Same-domain or cross-domain linked cards with brief rationale */
+  related?: RelatedLink[]
   /** LeetCode-specific fields */
   difficulty?: LeetCodeDifficulty
   lcSlug?: string
@@ -99,6 +146,7 @@ export interface AppSettings {
   customCliPath?: string
   deckDir?: string
   xiaolinDir?: string
+  dailyQuotas?: DailyPlanQuotas
 }
 
 export interface ProgressStore {
@@ -108,6 +156,8 @@ export interface ProgressStore {
   settings: AppSettings
   /** Daily review counts keyed by YYYY-MM-DD */
   dailyActivity: Record<string, number>
+  /** Cached adaptive daily study plan */
+  dailyPlan?: DailyPlan
 }
 
 export interface MarkdownFileEntry {
@@ -169,6 +219,8 @@ export interface DistilledCardDraft {
   answer: string
   /** Optional source chapter / diagram anchor retained when distilling notes. */
   sourceRef?: string
+  prereqs?: string[]
+  related?: RelatedLink[]
   difficulty?: LeetCodeDifficulty
   lcSlug?: string
   matchedExistingCardId?: string

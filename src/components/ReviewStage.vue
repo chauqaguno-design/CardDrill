@@ -2,11 +2,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { renderSafeInline, renderSafeMarkdown } from '../core'
 import { useDrill } from '../composables/useCardDrill'
-import { formatTime, pillarLabels, statusLabels, stuckTags } from '../composables/uiLabels'
+import { formatTime, pillarLabels, stageLabels, statusLabels, stuckTags } from '../composables/uiLabels'
 import Icon from './Icon.vue'
 
 const d = useDrill()
 const card = computed(() => d.currentCard)
+const links = computed(() => d.currentLinks)
+const unmetPrereqs = computed(() => links.value.prereqs.filter(p => p.unmet))
+const hasLinks = computed(() => links.value.prereqs.length > 0 || links.value.related.length > 0 || links.value.dependents.length > 0)
 const rawScore = computed(() => d.marks.reduce((sum, m) => sum + (m === 'hit' ? 1 : m === 'fuzzy' ? 0.5 : 0), 0))
 const target = ref(20)
 const remaining = ref(1200)
@@ -49,22 +52,33 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
 <template>
   <section class="review-stage">
     <div v-if="card" class="review-inner">
+      <!-- 返回原题栈（从前置/跨领域联动跳过来时显示） -->
+      <div v-if="d.jumpStack.length" class="jump-return-bar" data-testid="jump-return-bar">
+        <button class="subtle-button" data-testid="jump-return-btn" @click="d.returnFromJump()">
+          <Icon name="arrow-left" :size="14" /> 返回原题：{{ d.jumpStack.at(-1)?.title }}
+        </button>
+        <span v-if="d.jumpStack.length > 1" class="pill">跳转深度 {{ d.jumpStack.length }}</span>
+      </div>
+
       <div class="stage-top">
-        <span class="small-label">本轮复习</span>
+        <span class="small-label">{{ d.activePlanBlockId ? '今日计划任务' : '本轮复习' }}</span>
         <div class="progress-track"><div :style="{ width: (d.completedInRound.length / Math.max(1, d.roundCards.length) * 100) + '%' }" /></div>
         <b>{{ d.currentIndex + 1 }} / {{ d.roundCards.length }}</b>
         <button class="subtle-button" @click="d.view === 'mock' ? d.finishMock() : d.startRound(d.roundPreset)">结束/重置</button>
       </div>
 
       <div class="breadcrumb">
-        {{ pillarLabels[card.pillar] }} <span>›</span> {{ card.category }}
-        <template v-if="card.chain"><span>›</span> 链: {{ card.chain }}</template>
+        <span :class="['pill', 'pillar-' + card.pillar]">{{ pillarLabels[card.pillar] }}</span>
+        <span class="crumb-sep">›</span>
+        <button class="crumb-chapter-btn" @click="d.selectGroup(card.pillar, card.category)">{{ card.category }}</button>
+        <template v-if="card.chain"><span class="crumb-sep">›</span> <span class="crumb-chain">{{ card.chain }}</span></template>
       </div>
 
       <h1 class="question-title">{{ card.title }}</h1>
 
       <div class="tag-row">
         <span class="pill mono">{{ card.id }}</span>
+        <span :class="['pill', 'stage-' + d.stageFor(card)]">{{ stageLabels[d.stageFor(card)] }}阶段</span>
         <span :class="['pill', 'text-' + d.progressFor(card).status]">
           <i :class="['mastery-dot', d.progressFor(card).status]" />
           {{ statusLabels[d.progressFor(card).status] }}
@@ -74,6 +88,15 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         <span v-if="card.difficulty" :class="['pill', card.difficulty.toLowerCase()]">{{ card.difficulty }}</span>
         <button v-if="card.lcSlug" class="text-button" @click="d.bridge.openExternalUrl('https://leetcode.cn/problems/' + card.lcSlug + '/')">
           打开力扣原题 <Icon name="external" :size="13" />
+        </button>
+      </div>
+
+      <!-- 温和的前置先修提示（不拦截，一键跳去先学并支持一键返回） -->
+      <div v-if="unmetPrereqs.length" class="prereq-nudge" data-testid="prereq-nudge">
+        <span class="prereq-nudge-label"><Icon name="compass" :size="14" /> 建议先修前置：</span>
+        <button v-for="p in unmetPrereqs" :key="p.card.id" class="prereq-chip" :data-prereq-jump="p.card.id" @click="d.jumpToCard(p.card)">
+          <span class="chip-cat">{{ p.card.category }}</span>
+          {{ p.card.title }} →
         </button>
       </div>
 
@@ -192,13 +215,71 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         </button>
         <div v-if="d.showAnswer" class="markdown" v-html="answerHtml" />
       </article>
+
+      <!-- 知识脉络：前置先修 + 跨领域/同域串联跳转 + 后续进阶 -->
+      <article v-if="hasLinks" class="panel knowledge-links" data-testid="knowledge-links">
+        <div class="panel-heading">
+          <strong><Icon name="link" :size="15" /> 知识脉络 · 串联跳转</strong>
+          <span class="muted">点击任意关联题可直达学习，顶部可一键返回本题</span>
+        </div>
+        <div class="links-body">
+          <div v-if="links.prereqs.length" class="link-group">
+            <span class="link-group-label">前置先修</span>
+            <div class="link-chips">
+              <button v-for="p in links.prereqs" :key="p.card.id" class="link-chip" :data-link-jump="p.card.id" @click="d.jumpToCard(p.card)">
+                <i :class="['mastery-dot', p.status]" />
+                <span class="chip-cat">{{ p.card.category }}</span>
+                <span class="chip-title">{{ p.card.title }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="links.related.length" class="link-group">
+            <span class="link-group-label">延伸联动</span>
+            <div class="link-chips">
+              <button v-for="r in links.related" :key="r.card.id" :class="['link-chip', { 'is-cross': r.crossDomain }]" :data-link-jump="r.card.id" @click="d.jumpToCard(r.card)">
+                <i :class="['mastery-dot', r.status]" />
+                <span v-if="r.crossDomain" class="cross-badge">跨领域</span>
+                <span class="chip-cat">{{ r.card.category }}</span>
+                <span class="chip-title">{{ r.card.title }}</span>
+                <small v-if="r.reason" class="chip-reason">· {{ r.reason }}</small>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="links.dependents.length" class="link-group">
+            <span class="link-group-label">后续进阶</span>
+            <div class="link-chips">
+              <button v-for="dep in links.dependents.slice(0, 6)" :key="dep.card.id" class="link-chip" :data-link-jump="dep.card.id" @click="d.jumpToCard(dep.card)">
+                <i :class="['mastery-dot', dep.status]" />
+                <span class="chip-cat">{{ dep.card.category }}</span>
+                <span class="chip-title">{{ dep.card.title }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
     </div>
 
-    <div v-else class="empty-state">
+    <!-- 队列结束后的自然闭环：支持返回原题栈 或 自动衔接今日计划下一任务块 -->
+    <div v-else class="empty-state" data-testid="round-complete">
       <span class="empty-icon"><Icon name="check" :size="24" /></span>
-      <h2>{{ d.roundCards.length ? '本轮练习结束' : '暂无复习题目' }}</h2>
-      <p>已完成 {{ d.completedInRound.length }} / {{ d.roundCards.length }} 题</p>
-      <button class="primary" @click="d.startRound('balanced')">开启新一轮</button>
+      <h2>{{ d.jumpStack.length ? '关联题已完成' : d.roundCards.length ? '本轮练习结束' : '暂无复习题目' }}</h2>
+      <p>本轮已完成 {{ d.completedInRound.length }} / {{ d.roundCards.length }} 题 · 今日计划总进度 {{ d.dailyPlanSummary.done }} / {{ d.dailyPlanSummary.total }} 题</p>
+
+      <div class="inline-actions">
+        <button v-if="d.jumpStack.length" class="primary" @click="d.returnFromJump()">
+          <Icon name="arrow-left" :size="14" /> 返回原题：{{ d.jumpStack.at(-1)?.title }}
+        </button>
+        <button v-else-if="d.dailyPlanSummary.nextBlock" class="primary" data-testid="continue-daily-plan" @click="d.startPlanBlock()">
+          <Icon name="play" :size="14" /> 继续今日计划：{{ d.dailyPlanSummary.nextBlock.title.split('·')[0].trim() }}（{{ d.dailyPlanSummary.nextBlock.total - d.dailyPlanSummary.nextBlock.done }} 题）
+        </button>
+        <button v-else class="primary" @click="d.selectView('plan')">
+          <Icon name="calendar" :size="14" /> 今日计划已清零 · 查看复盘
+        </button>
+        <button @click="d.selectView('plan')"><Icon name="calendar" :size="14" /> 打开今日计划</button>
+        <button @click="d.startRound('due_and_wrong')">再刷一轮</button>
+      </div>
     </div>
   </section>
 </template>

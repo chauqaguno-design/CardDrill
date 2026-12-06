@@ -1,4 +1,4 @@
-import type { Card, CardPillar, DistilledCardDraft, MarkdownFileEntry, LeetCodeDifficulty } from './types'
+import type { Card, CardPillar, DistilledCardDraft, MarkdownFileEntry, LeetCodeDifficulty, RelatedLink } from './types'
 
 const normalize = (value: string) => value.replace(/\\/g, '/')
 const slug = (s: string) => s.trim().replace(/\s+/g, '-')
@@ -19,12 +19,20 @@ function splitTitle(heading: string) {
 function metadata(text: string) {
   const result: Record<string, string> = {}
   for (const line of text.split('\n')) {
-    const m = line.match(/^\s*(?:-\s+)?([\w-]+|链|频次|来源)\s*[:：]\s*(.*?)\s*$/)
+    const m = line.match(/^\s*(?:-\s+)?([\w-]+|链|频次|来源|前置|关联)\s*[:：]\s*(.*?)\s*$/)
     if (m) result[m[1].toLowerCase()] = m[2].replace(/^(['"])(.*)\1$/, '$2')
   }
   return result
 }
 const list = (s = '') => s.replace(/^\[|\]$/g, '').split(/[,，、]/).map(x => x.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean)
+function relatedList(s = ''): RelatedLink[] {
+  return s.replace(/^\[|\]$/g, '').split(/[,，;；]/).map(item => item.trim()).filter(Boolean).map(item => {
+    const [rawId, ...rest] = item.split('|')
+    const id = rawId.trim().replace(/^['"]|['"]$/g, '')
+    const reason = rest.join('|').trim() || undefined
+    return { id, ...(reason ? { reason } : {}) }
+  }).filter(x => !!x.id)
+}
 const freqValue = (value: unknown) => Number.isFinite(Number(value)) ? Math.max(1, Math.round(Number(value))) : 1
 // Keep character offsets intact so card/section slicing does not treat headings
 // inside code fences as structural Markdown headings.
@@ -72,6 +80,8 @@ export function parseDeckFiles(files: MarkdownFileEntry[]): Card[] {
         freq: freqValue(meta.freq || meta['频次'] || 1), tags: list(meta.tags),
         rubric, answer: (()=>{const s=sections.find(s=>/完整答案|参考答案|answer/i.test(s[1]));return s ? block.slice(s.index!+s[0].length).trim() : ''})(),
         sourcePath, sourceRef: meta.source_ref || meta.source || meta['来源'],
+        ...(list(meta.prereq || meta.prereqs || meta['前置']).length ? { prereqs: list(meta.prereq || meta.prereqs || meta['前置']) } : {}),
+        ...(relatedList(meta.related || meta['关联']).length ? { related: relatedList(meta.related || meta['关联']) } : {}),
         difficulty: ['Easy', 'Medium', 'Hard'].includes(difficulty) ? difficulty : undefined,
         lcSlug: meta.lc_slug, isTemplate: meta.is_template === 'true', orderInFile: i,
       })
@@ -92,6 +102,8 @@ export function serializeCardToMarkdown(draft: DistilledCardDraft): string {
     ...(draft.difficulty ? ['- difficulty: ' + draft.difficulty] : []),
     ...(draft.lcSlug ? ['- lc_slug: ' + oneLine(draft.lcSlug)] : []),
     ...(draft.sourceRef ? ['- source_ref: ' + oneLine(draft.sourceRef)] : []),
+    ...(draft.prereqs?.length ? ['- prereq: ' + draft.prereqs.map(oneLine).join(', ')] : []),
+    ...(draft.related?.length ? ['- related: ' + draft.related.map(r => oneLine(r.id) + (r.reason ? '|' + oneLine(r.reason) : '')).join(', ')] : []),
     '', '### 得分点', ...draft.rubric.map(p => '- ' + oneLine(p)), '', '### 完整答案', draft.answer.trim(), '',
   ]
   return lines.join('\n')

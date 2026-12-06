@@ -20,7 +20,8 @@ export const themes: { id: ThemeId; name: string }[] = [
   { id: 'warm', name: '暖色' }, { id: 'reader', name: '阅读' }, { id: 'reader-dark', name: '夜读' }
 ]
 export const stuckTags: StuckTag[] = ['无思路', '转移方程', '边界错', '超时TLE', '复杂度不优', '数据结构选错']
-export const skillIds: SkillId[] = ['interviewer-bagu', 'interviewer-algo', 'interviewer-project', 'distill-xiaolin', 'diagnose-forgetting']
+export const skillIds: SkillId[] = ['interviewer-bagu', 'interviewer-algo', 'interviewer-project', 'distill-xiaolin', 'diagnose-forgetting', 'plan-daily']
+export const stageLabels = { learn: '新学', review: '复习', consolidate: '巩固', mixed: '混合' } as const
 export function localDay(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
 }

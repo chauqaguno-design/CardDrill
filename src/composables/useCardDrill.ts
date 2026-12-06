@@ -3,16 +3,32 @@ import {
   type Card, type CardPillar, type MasteryStatus, type RubricMark, type RoundPreset,
   type ProgressStore, type DeckSnapshot, type CliAvailability, type CliJudgeResult, type DistilledCardDraft,
   type ForgettingDiagnosis, type SkillId, type ThemeId, type LeetCodeAcMode, type StuckTag,
+  type DailyPlan, type DailyPlanQuotas,
   parseDeckFiles, createInitialProgress, previewReviewOutcome, applyReviewOutcome, buildReviewRound,
   searchCards, buildJudgePrompt, parseJudgeResponse, buildDistillPrompt, buildMianjingPrompt,
-  parseDistillResponse, buildDiagnosePrompt, parseDiagnoseResponse, computeDeckStats, findSimilarCard,
-  appendCardToMarkdown, bumpCardFreqInMarkdown, serializeCardToMarkdown, buildCramCards, buildMockInterviewRound, computeWeightedScore
+  parseDistillResponse, buildDiagnosePrompt, parseDiagnoseResponse, buildDailyPlanPrompt, parseDailyPlanResponse,
+  computeDeckStats, findSimilarCard, appendCardToMarkdown, bumpCardFreqInMarkdown, serializeCardToMarkdown,
+  buildCramCards, buildMockInterviewRound, computeWeightedScore,
+  DEFAULT_DAILY_QUOTAS, buildDailyPlan, getLearningStage, isCardReviewedToday, resolveKnowledgeLinks
 } from '../core'
 import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson } from '../bridge'
 import { localDay, pillarLabels } from './uiLabels'
 
-export type View = 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
+export type View = 'plan' | 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
 export type ToolboxTab = 'mianjing' | 'xiaolin' | 'editor' | 'project' | 'settings'
+
+interface JumpFrame {
+  cardId: string
+  title: string
+  roundCards: Card[]
+  currentIndex: number
+  completedInRound: string[]
+  roundPreset: RoundPreset
+  activePlanBlockId: string | null
+  pillar: CardPillar | ''
+  category: string
+  chain: string
+}
 
 export function useCardDrill() {
   const bridge = getPlatformBridge()
@@ -33,6 +49,8 @@ export function useCardDrill() {
   const roundCards = ref<Card[]>([])
   const currentIndex = ref(0)
   const completedInRound = ref<string[]>([])
+  const activePlanBlockId = ref<string | null>(null)
+  const jumpStack = ref<JumpFrame[]>([])
   const marks = ref<RubricMark[]>([])
   const answer = ref('')
   const code = ref('')
@@ -54,6 +72,8 @@ export function useCardDrill() {
   const diagnosis = ref<ForgettingDiagnosis | null>(null)
   const diagnosing = ref(false)
   const diagnosisError = ref('')
+  const adaptingPlan = ref(false)
+  const planError = ref('')
   const mockResults = ref<{ card: Card; marks: RubricMark[]; lcAc: LeetCodeAcMode; lcMinutes?: number; stuckTags: StuckTag[]; score: ReturnType<typeof computeWeightedScore>; followUpAnswer?: string }[]>([])
   const followUpAnswer = ref('')
   const mockActive = ref(false)
@@ -73,6 +93,7 @@ export function useCardDrill() {
     return saveTail.catch(e => notify('保存失败：' + String(e)))
   }
   const progressFor = (card: Card) => store.value.cards[card.id] ?? createInitialProgress(card)
+  const stageFor = (card: Card) => getLearningStage(store.value.cards[card.id])
   const stats = computed(() => computeDeckStats(cards.value, store.value.cards, store.value.dailyActivity, localDay()))
 
   function countCards(list: Card[]) {
@@ -119,12 +140,50 @@ export function useCardDrill() {
     }))
   })
 
+  const baguChapters = computed(() => [...new Set(cards.value.filter(c => c.pillar === 'bagu').map(c => c.category))])
+
   const filteredCards = computed(() => searchCards(scopedCards.value, query.value).filter(card =>
     (!mastery.value || progressFor(card).status === mastery.value) &&
     (!highFreqOnly.value || card.freq >= 2)
   ))
 
   const currentCard = computed(() => roundCards.value[currentIndex.value])
+  const currentLinks = computed(() => currentCard.value ? resolveKnowledgeLinks(currentCard.value, cards.value, store.value.cards) : { prereqs: [], dependents: [], related: [] })
+
+  const dailyQuotas = computed<DailyPlanQuotas>(() => ({
+    ...DEFAULT_DAILY_QUOTAS,
+    ...(store.value.settings.dailyQuotas ?? {})
+  }))
+
+  const dailyPlan = computed<DailyPlan>(() => {
+    const today = localDay()
+    const cached = store.value.dailyPlan
+    if (cached && cached.date === today && cached.blocks.length) return cached
+    return buildDailyPlan(cards.value, store.value.cards, today, dailyQuotas.value)
+  })
+
+  const dailyPlanSummary = computed(() => {
+    const today = localDay()
+    const byId = new Map(cards.value.map(c => [c.id, c]))
+    const blocks = dailyPlan.value.blocks.map(block => {
+      const items = block.cardIds.map(id => byId.get(id)).filter((c): c is Card => !!c).map(card => ({
+        card,
+        done: isCardReviewedToday(store.value.cards[card.id], today),
+        stage: getLearningStage(store.value.cards[card.id]),
+        unmetPrereqs: (card.prereqs ?? []).filter(pid => {
+          const st = store.value.cards[pid]?.status ?? 'unseen'
+          return st === 'unseen' || st === 'wrong'
+        }).length
+      }))
+      const done = items.filter(i => i.done).length
+      return { ...block, items, done, total: items.length }
+    }).filter(b => b.total > 0)
+    const done = blocks.reduce((s, b) => s + b.done, 0)
+    const total = blocks.reduce((s, b) => s + b.total, 0)
+    const nextBlock = blocks.find(b => b.done < b.total) ?? null
+    return { blocks, done, total, nextBlock, allDone: total > 0 && done >= total }
+  })
+
   const outcomeInput = computed(() => ({
     marks: marks.value, mode: judgedBy.value === 'gemini' ? 'gemini_cli' as const : judgedBy.value === 'codex' ? 'codex_cli' as const : 'manual' as const,
     lcAc: lcAc.value, lcMinutes: lcMinutes.value, stuckTags: lcTags.value, lastCode: code.value
@@ -134,6 +193,88 @@ export function useCardDrill() {
     const selected = buildCramCards(cards.value, store.value.cards, localDay())
     return [...selected, ...cards.value.filter(c => !selected.some(s => s.id === c.id) && progressFor(c).rubricMissCounts.some(n => n >= 2))]
   })
+
+  function ensureTodayPlan(save = false) {
+    const today = localDay()
+    if (!cards.value.length) return
+    if (store.value.dailyPlan?.date !== today) {
+      store.value.dailyPlan = buildDailyPlan(cards.value, store.value.cards, today, dailyQuotas.value)
+      if (save) void persist()
+    }
+  }
+
+  function updateDailyQuotas(next: Partial<DailyPlanQuotas>, skipAutoAdapt = true) {
+    const merged: DailyPlanQuotas = { ...dailyQuotas.value, ...next }
+    store.value.settings.dailyQuotas = merged
+    store.value.dailyPlan = buildDailyPlan(cards.value, store.value.cards, localDay(), merged, { skipAutoAdapt })
+    void persist()
+  }
+
+  function refreshDailyPlan(autoAdapt = true) {
+    store.value.dailyPlan = buildDailyPlan(cards.value, store.value.cards, localDay(), dailyQuotas.value, { skipAutoAdapt: !autoAdapt })
+    void persist()
+    notify('今日计划已按最新掌握进度重新编排')
+  }
+
+  function startPlanBlock(blockId?: string) {
+    const target = blockId
+      ? dailyPlanSummary.value.blocks.find(b => b.id === blockId)
+      : dailyPlanSummary.value.nextBlock ?? dailyPlanSummary.value.blocks[0]
+    if (!target) { notify('今日计划暂无可练习任务'); return }
+    const remaining = target.items.filter(i => !i.done).map(i => i.card)
+    const picked = remaining.length ? remaining : target.items.map(i => i.card)
+    jumpStack.value = []
+    activePlanBlockId.value = target.id
+    pillar.value = target.pillar
+    category.value = ''
+    chain.value = ''
+    view.value = 'review'
+    startRound('custom', picked)
+  }
+
+  async function adaptDailyPlanWithAi() {
+    if (adaptingPlan.value) return
+    adaptingPlan.value = true
+    planError.value = ''
+    const today = localDay()
+    try {
+      const chapters = baguChapters.value.map(cat => {
+        const list = cards.value.filter(c => c.pillar === 'bagu' && c.category === cat)
+        const c = countCards(list)
+        return { category: cat, total: c.total, mastered: c.mastered, wrong: c.wrong, fuzzy: c.fuzzy, unseen: c.unseen, due: c.due }
+      })
+      const context = {
+        today,
+        currentQuotas: dailyQuotas.value,
+        currentFocusCategory: dailyQuotas.value.focusCategory || null,
+        overallStats: {
+          total: stats.value.total,
+          mastered: stats.value.mastered,
+          wrong: stats.value.wrong,
+          fuzzy: stats.value.fuzzy,
+          overdueBagu: countCards(cards.value.filter(c => c.pillar === 'bagu')).due - countCards(cards.value.filter(c => c.pillar === 'bagu')).unseen
+        },
+        chapters,
+        topForgotten: stats.value.topForgottenPoints.slice(0, 10).map(p => ({ cardId: p.cardId, title: p.cardTitle, missCount: p.missCount }))
+      }
+      const provider = store.value.settings.cliProvider
+      const raw = await runPrompt(buildDailyPlanPrompt(snapshot.value?.skills['plan-daily'] ?? '', context))
+      const adapted = parseDailyPlanResponse(raw)
+      // Ensure focusCategory matches a real chapter name if provided
+      const validFocus = adapted.focusCategory && baguChapters.value.includes(adapted.focusCategory) ? adapted.focusCategory : dailyQuotas.value.focusCategory
+      const validIds = new Set(cards.value.map(c => c.id))
+      adapted.focusCategory = validFocus
+      adapted.priorityCardIds = adapted.priorityCardIds.filter(id => validIds.has(id))
+      store.value.settings.dailyQuotas = { ...adapted.adjustedQuotas, focusCategory: validFocus }
+      store.value.dailyPlan = buildDailyPlan(cards.value, store.value.cards, today, store.value.settings.dailyQuotas, { aiAdaptation: adapted, adaptedBy: provider })
+      await persist()
+      notify(`已由 ${provider === 'gemini' ? 'Gemini' : 'Codex'} 自适应更新今日计划`)
+    } catch (e) {
+      planError.value = String(e)
+    } finally {
+      adaptingPlan.value = false
+    }
+  }
 
   function clearFilters(resetScope = false) {
     query.value = ''; mastery.value = ''; highFreqOnly.value = false
@@ -149,19 +290,18 @@ export function useCardDrill() {
   function startRound(preset: RoundPreset = 'due_and_wrong', custom?: Card[]) {
     const previousRound = roundCards.value
     roundPreset.value = preset
+    if (preset !== 'custom') activePlanBlockId.value = null
     if (custom) {
       roundCards.value = custom
     } else if (preset === 'custom') {
       roundCards.value = previousRound
     } else {
-      // Cross-pillar explicit presets use full deck; scoped presets strictly stay inside filteredCards
       const crossPillar = preset === 'balanced' || preset === 'bagu_only' || preset === 'leetcode_only' || preset === 'project_only'
       const pool = crossPillar ? cards.value : filteredCards.value
       const built = buildReviewRound(pool, store.value.cards, preset, {
         size: store.value.settings.roundSize,
         todayIso: localDay()
       })
-      // If a specific chapter/project has all cards already reviewed & not due yet, fall back to chapter order so clicking a chapter never shows empty
       roundCards.value = built.length || preset === 'wrong_book' || preset === 'forgetting_clear'
         ? built
         : buildReviewRound(pool, store.value.cards, 'chapter_order', { todayIso: localDay() }).slice(0, store.value.settings.roundSize)
@@ -177,7 +317,12 @@ export function useCardDrill() {
       return
     }
     if (mockActive.value && next !== 'mock') finishMock()
+    jumpStack.value = []
     view.value = next
+    if (next === 'plan') {
+      ensureTodayPlan(false)
+      return
+    }
     if (next === 'review' || next === 'queue' || next === 'wrong') {
       clearFilters(false)
       if (!pillar.value && next === 'review') pillar.value = 'bagu'
@@ -188,6 +333,8 @@ export function useCardDrill() {
   /** Clicking any Pillar / Chapter / Project / Chain directly starts studying that isolated scope! */
   function selectGroup(p: CardPillar | '', c = '', ch = '', mode: 'review' | 'all' = 'review') {
     if (mockActive.value) finishMock()
+    jumpStack.value = []
+    activePlanBlockId.value = null
     query.value = ''; mastery.value = ''
     pillar.value = p; category.value = c; chain.value = ch
     if (mode === 'all') {
@@ -195,25 +342,74 @@ export function useCardDrill() {
       return
     }
     view.value = 'review'
-    // For a specific chapter, project, or chain, default to sequential chapter_order if <= 30 cards or due_and_wrong
     const preset: RoundPreset = ch ? 'chain' : c ? 'chapter_order' : 'due_and_wrong'
     startRound(preset)
   }
 
   function practiceFiltered(order: 'chapter_order' | 'due_and_wrong' = 'chapter_order') {
     if (!filteredCards.value.length) { notify('当前筛选条件下没有题目'); return }
+    jumpStack.value = []
+    activePlanBlockId.value = null
     view.value = 'review'
     startRound(order)
   }
 
   function setFilter() { if (mockActive.value) finishMock(); view.value = 'all' }
   function practice(card: Card) {
+    jumpStack.value = []
+    activePlanBlockId.value = null
     pillar.value = card.pillar; category.value = card.category; chain.value = card.chain ?? ''
     view.value = 'review'; startRound('custom', [card])
   }
+
+  /** Jump from current card to a prerequisite or cross-domain related card while keeping a return stack! */
+  function jumpToCard(target: Card) {
+    if (currentCard.value && currentCard.value.id !== target.id) {
+      jumpStack.value = [...jumpStack.value, {
+        cardId: currentCard.value.id,
+        title: currentCard.value.title,
+        roundCards: [...roundCards.value],
+        currentIndex: currentIndex.value,
+        completedInRound: [...completedInRound.value],
+        roundPreset: roundPreset.value,
+        activePlanBlockId: activePlanBlockId.value,
+        pillar: pillar.value,
+        category: category.value,
+        chain: chain.value
+      }]
+    }
+    pillar.value = target.pillar
+    category.value = target.category
+    chain.value = target.chain ?? ''
+    view.value = 'review'
+    roundPreset.value = 'custom'
+    roundCards.value = [target]
+    currentIndex.value = 0
+    completedInRound.value = []
+    resetDraft()
+  }
+
+  function returnFromJump() {
+    const prev = jumpStack.value.at(-1)
+    if (!prev) return
+    jumpStack.value = jumpStack.value.slice(0, -1)
+    pillar.value = prev.pillar
+    category.value = prev.category
+    chain.value = prev.chain
+    roundPreset.value = prev.roundPreset
+    activePlanBlockId.value = prev.activePlanBlockId
+    roundCards.value = prev.roundCards
+    currentIndex.value = prev.currentIndex
+    completedInRound.value = prev.completedInRound
+    view.value = 'review'
+    resetDraft()
+  }
+
   function priorityRound(ids: string[]) {
     const chosen = ids.map(id => cards.value.find(c => c.id === id)).filter((c): c is Card => !!c)
     if (!chosen.length) { notify('暂无待特训题目'); return }
+    jumpStack.value = []
+    activePlanBlockId.value = null
     view.value = 'review'; startRound('custom', chosen)
   }
   function goTo(index: number) {
@@ -242,6 +438,7 @@ export function useCardDrill() {
       void persist()
     }
     if (!completedInRound.value.includes(card.id)) completedInRound.value.push(card.id)
+    // If we finished a jumped-to prereq/related card, let the user return smoothly or finish
     skip()
     if (view.value === 'mock' && currentIndex.value >= roundCards.value.length) finishMock()
   }
@@ -249,6 +446,7 @@ export function useCardDrill() {
     const options = custom ?? (p === 'mixed' ? { baguCount: 2, projectCount: 1, leetcodeCount: 1 } : { baguCount: p === 'bagu' ? 4 : 0, projectCount: p === 'project' ? 4 : 0, leetcodeCount: p === 'leetcode' ? 4 : 0 })
     const session = buildMockInterviewRound(cards.value, store.value.cards, { ...options, todayIso: localDay() })
     if (!session.length) { notify('本场没有可用题目'); return }
+    jumpStack.value = []
     startRound('custom', session)
     mockResults.value = []; mockActive.value = true; mockFinished.value = false; mockSaved.value = false
     mockStartedAt.value = Date.now()
@@ -277,6 +475,7 @@ export function useCardDrill() {
       const [p, a] = await Promise.all([bridge.loadProgress(), bridge.checkCliStatus()])
       store.value = p; availability.value = a
       await refresh()
+      ensureTodayPlan(false)
       pillar.value = 'bagu'; category.value = ''; chain.value = ''
       startRound('due_and_wrong')
     } catch (e) { notify('加载失败：' + String(e)) }
@@ -320,7 +519,12 @@ export function useCardDrill() {
   async function saveDraft(draft: DistilledCardDraft, existing?: Card, pathOverride?: string) {
     const path = existing?.sourcePath ?? pathOverride ?? targetPath(draft)
     const old = snapshot.value?.files.find(f => f.relativePath === path)?.content ?? ''
-    const card = draftToCard({ ...draft, id: existing?.id ?? draft.id }, path)
+    const card = draftToCard({
+      ...draft,
+      id: existing?.id ?? draft.id,
+      prereqs: draft.prereqs ?? existing?.prereqs,
+      related: draft.related ?? existing?.related
+    }, path)
     let content: string
     if (existing) {
       const headings = [...old.matchAll(/^##\s+.+$/gm)]
@@ -372,9 +576,9 @@ export function useCardDrill() {
     const card = currentCard.value, follow = judge.value?.followUp
     if (!card || !follow) return
     try {
-      await saveDraft({ title: follow.question, pillar: card.pillar, category: card.category, chain: card.chain || card.title, rubric: follow.suggestedPoints, answer: follow.suggestedPoints.map(p => '- ' + p).join('\n'), tags: [], freq: 1 }, undefined, card.sourcePath)
+      await saveDraft({ title: follow.question, pillar: card.pillar, category: card.category, chain: card.chain || card.title, prereqs: [card.id], rubric: follow.suggestedPoints, answer: follow.suggestedPoints.map(p => '- ' + p).join('\n'), tags: [], freq: 1 }, undefined, card.sourcePath)
       judge.value = judge.value ? { ...judge.value, followUp: undefined } : null
-      notify('追问已加入题库')
+      notify('追问已加入题库并自动关联当前题')
     } catch (e) { notify(String(e)) }
   }
   async function distill(input: string, kind: 'mianjing' | 'xiaolin', chapterPath = '手动粘贴章节') {
@@ -413,18 +617,20 @@ export function useCardDrill() {
     const backup = importBackupJson(await file.text())
     for (const entry of backup.customFiles ?? []) await bridge.saveMarkdownFile(entry.relativePath, entry.content)
     if (backup.progress) { store.value = backup.progress; await persist() }
-    await refresh(); startRound(); notify('备份已恢复')
+    await refresh(); ensureTodayPlan(false); startRound(); notify('备份已恢复')
   }
   watch(query, () => { if (query.value) setFilter() })
   return reactive({
-    bridge, snapshot, store, availability, cards, scopedCards, scopeLabel, pillarTotals, categoriesInPillar,
+    bridge, snapshot, store, availability, cards, scopedCards, scopeLabel, pillarTotals, categoriesInPillar, baguChapters,
     loading, view, query, mastery, highFreqOnly, pillar, category, chain, roundPreset, roundCards, currentIndex, completedInRound,
-    marks, answer, code, aiMode, showRubric, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError, modal, editing, toast,
-    stats, counts, allCounts, filteredCards, currentCard, preview, cramCards, diagnosis, diagnosing, diagnosisError,
+    activePlanBlockId, jumpStack, marks, answer, code, aiMode, showRubric, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError,
+    modal, editing, toast, stats, counts, allCounts, filteredCards, currentCard, currentLinks, dailyQuotas, dailyPlan, dailyPlanSummary,
+    preview, cramCards, diagnosis, diagnosing, diagnosisError, adaptingPlan, planError,
     mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
-    notify, persist, progressFor, boot, refresh, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
-    practice, priorityRound, goTo, toggleMark, allHit, skip, submit, setTheme, zoom, runJudge, addFollowUp, distill, matchDraft,
-    applyDrafts, saveDraft, createProjectDeck, runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock
+    notify, persist, progressFor, stageFor, boot, refresh, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
+    practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, setTheme, zoom, runJudge, addFollowUp, distill,
+    matchDraft, applyDrafts, saveDraft, createProjectDeck, runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock,
+    updateDailyQuotas, refreshDailyPlan, startPlanBlock, adaptDailyPlanWithAi
   })
 }
 

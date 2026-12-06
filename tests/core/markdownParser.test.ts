@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendCardToMarkdown, bumpCardFreqInMarkdown, parseDeckFiles, serializeCardToMarkdown } from '../../src/core'
+import { appendCardToMarkdown, bumpCardFreqInMarkdown, parseDeckFiles, serializeCardToMarkdown, validateKnowledgeGraph } from '../../src/core'
 import type { DistilledCardDraft } from '../../src/core'
 
 const raw = '# Java\n\n## 后端-Java-19 ConcurrentHashMap 如何工作？\n- chain: ConcurrentHashMap\n- freq: 3\n- tags: CAS, 并发\n\n### 得分点\n- 空桶 CAS\n- 桶头锁\n\n### 完整答案\n**CAS** 与锁。\n'
@@ -46,7 +46,7 @@ describe('Markdown card parsing',()=>{
     expect(cards[1].orderInFile).toBe(1)
     expect(bumpCardFreqInMarkdown(raw,'unknown')).toEqual({content:raw,bumped:false})
   })
-  it('ships all 228 study cards and five nonempty skills',async()=>{
+  it('ships all 228 study cards, six nonempty skills, and an acyclic 180-card knowledge graph',async()=>{
     const { WebBridge }=await import('../../src/bridge')
     const snapshot=await new WebBridge().loadDeck()
     const cards=parseDeckFiles(snapshot.files)
@@ -58,6 +58,10 @@ describe('Markdown card parsing',()=>{
     expect(cards.filter(c=>c.isTemplate)).toHaveLength(4)
     expect(cards.every(c=>c.rubric.length>=3&&c.answer.trim().length>0)).toBe(true)
     expect(cards.filter(c=>c.pillar==='leetcode').every(c=>c.difficulty&&c.lcSlug&&c.rubric.length>=3&&c.answer.includes('O('))).toBe(true)
+    expect(Object.keys(snapshot.skills)).toHaveLength(6)
     expect(Object.values(snapshot.skills).every(s=>s.length>100)).toBe(true)
+    const graph=validateKnowledgeGraph(cards)
+    expect(graph).toEqual({brokenIds:[],selfLoops:[],cycleIds:[]})
+    expect(cards.filter(c=>c.pillar==='bagu').every(c=>(c.prereqs?.length??0)>0||(c.related?.length??0)>0)).toBe(true)
   })
 })

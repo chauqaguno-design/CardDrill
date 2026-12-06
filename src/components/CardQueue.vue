@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useDrill } from '../composables/useCardDrill'
-import { pillarLabels, presetLabels, statusLabels } from '../composables/uiLabels'
+import { pillarLabels, presetLabels, stageLabels, statusLabels } from '../composables/uiLabels'
 import type { RoundPreset } from '../core'
 import Icon from './Icon.vue'
 
@@ -32,6 +32,7 @@ function onCategoryChange(event: Event) {
 
       <div v-if="d.pillar" class="queue-scope-row">
         <span :class="['pill', 'pillar-' + d.pillar]">{{ pillarLabels[d.pillar] }}</span>
+        <span v-if="d.activePlanBlockId" class="pill stage-learn">今日计划</span>
         <span v-if="d.chain" class="pill">链: {{ d.chain }}</span>
         <button v-if="d.chain" class="text-button mini-clear" @click="d.selectGroup(d.pillar, d.category)">× 全章</button>
       </div>
@@ -59,8 +60,13 @@ function onCategoryChange(event: Event) {
         <span :class="['mastery-dot', d.progressFor(card).status]" :title="statusLabels[d.progressFor(card).status]" />
         <div class="queue-card-body">
           <div class="queue-title">{{ card.title }}</div>
+          <div class="queue-chapter-line">
+            <span class="chapter-tag">{{ card.category }}</span>
+            <span v-if="card.chain" class="chapter-sub">· {{ card.chain }}</span>
+          </div>
           <div class="queue-meta">
             <span>{{ card.id }}</span>
+            <span :class="['pill', 'stage-' + d.stageFor(card)]">{{ stageLabels[d.stageFor(card)] }}</span>
             <span v-if="card.freq >= 2" class="pill hot">高频</span>
             <span v-if="card.difficulty" :class="['pill', card.difficulty.toLowerCase()]">{{ card.difficulty }}</span>
             <span>{{ card.rubric.length }} 点</span>

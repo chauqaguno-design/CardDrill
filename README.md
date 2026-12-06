@@ -23,17 +23,22 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 
 ## 软件界面与核心流程实拍
 
-### 1. 三分区彻底隔离 · 选章节直接背八股 + 多项目独立建组（内置 228 题）
-告别把八股、算法、项目搅成一锅粥——左侧将 **🚀 项目深挖（支持 `+ 新建项目` 多项目独立隔离）**、**💻 算法 LeetCode（独立分区与统计）**、**📚 八股基础（8 大章节选章即刷）** 完全拆开；点任意八股章节（如 `1.2 MySQL`）直接进入该章 **「按章节顺序全刷」**，顶栏实时只统计当前分区进度；默认隐藏得分点防剧透，180 道八股题均经 Gemini 深度润色，内置 **Markdown 对比表、ASCII 流程图与「💡 面试追问点」提示卡片**。
+### 1. 三分区彻底隔离 · 选章节直接背八股 + 跨领域知识串联网络（内置 228 题）
+告别把八股、算法、项目搅成一锅粥——左侧将 **🚀 项目深挖（支持 `+ 新建项目` 多项目独立隔离）**、**💻 算法 LeetCode（独立分区与统计）**、**📚 八股基础（8 大章节选章即刷）** 完全拆开；每题显式标注所属章节与阶段（`新学 / 复习 / 巩固`），180 道八股内置 **200 条无环前置依赖（DAG）与 206 条跨领域联动边**（如 Kafka 零拷贝直连 OS `Page Cache` / `sendfile` 与 MySQL `WAL`），点任意关联题一键直达学习并可从顶部 **「← 返回原题」** 无缝回到原队列。
 
-![CardDrill 三栏工作台：228 题目录树与原子得分点实时自测](docs/images/01-studio-review.png)
+![CardDrill 三分区工作台：显式章节标签、前置先修提醒与跨领域知识串联跳转](docs/images/01-studio-review.png)
 
-### 2. LeetCode 白板计时 + AI 考官审思路/代码
+### 2. 三阶段自适应「今日学习计划」+ `plan-daily.md` 教练 Skill
+内置 **新学 / 复习 / 巩固** 三阶段自动分层与按前置依赖拓扑排序，每日按板块分组列出配额任务（默认 `八股新学 6 + 八股复习/巩固上限 12 + LeetCode 2 + 项目 1`，支持一键切换节奏或指定主攻章节）；近期错题率偏高或积压严重时自动减负清错，也可一键调用 **`plan-daily.md` Skill** 让本地 Gemini CLI 自适应重排，队列结束后自动衔接下一任务块。
+
+![CardDrill 深色主题：三阶段自适应今日学习计划与显式章节卡片](docs/images/04-daily-plan.png)
+
+### 3. LeetCode 独立专区与白板计时 + AI 考官审思路/代码
 算法卡内置 **15 / 20 / 30 分钟白板计时器**、无自动补全代码框、力扣原题直达链接、`独立 AC / 看提示 AC / 未做出` 独立度记录与 6 类卡壳标签；可切换 **「作答让 Gemini 判分」**（Windows 按 `Win + H` 可直接免费语音口述），由算法面试官 Skill 审查不变量、边界条件与时空复杂度并自动勾分。
 
 ![CardDrill LeetCode 白板模式：计时器、代码作答、AI 考官判分与卡壳标注](docs/images/02-leetcode-whiteboard.png)
 
-### 3. 6 套护眼主题 + 统计与遗忘诊断
+### 4. 6 套护眼主题 + 统计与遗忘诊断
 支持 **自动 / 浅色 / 深色 / 暖色 / 阅读 / 夜读** 6 套主题与 `85%–130%` 字号缩放；统计页汇总 12 周学习热力图、三板块掌握度、**Top 15 易忘得分点**、**LeetCode 题型 × 卡壳矩阵**，支持一键调用 `diagnose-forgetting.md` Skill 生成 **今日遗忘清零处方** 并直接拉起特训轮次。
 
 ![CardDrill 深色主题：12 周热力图、三板块统计与遗忘清零诊断](docs/images/03-dark-stats.png)
@@ -66,8 +71,8 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
    - 追踪每条原始得分点的累计漏答次数 `rubricMissCounts[i]`，曾遗忘 ≥ 2 次的顽固点自动获得 `1.5×` 加权并标红提醒 **`⚠ 易忘×N`**；
    - LeetCode 卡叠加独立度系数（`独立 AC 1.0` / `看提示 0.8` / `未做出 0.45`）与白板超时衰减，且记忆间隔上限收紧至 30 天（八股/项目 90 天）防止长时间不写代码手生；
    - 按 `Urgency` 紧迫度公式自动排定每日复习队列与「遗忘清零特训」。
-2. **5 份可编辑本地面试官 `skills/*.md`**（[deck/skills/](deck/skills/)）
-   - `interviewer-bagu.md`、`interviewer-algo.md`、`interviewer-project.md`、`distill-xiaolin.md`、`diagnose-forgetting.md`；
+2. **6 份可编辑本地面试官与教练 `skills/*.md`**（[deck/skills/](deck/skills/)）
+   - `interviewer-bagu.md`、`interviewer-algo.md`、`interviewer-project.md`、`distill-xiaolin.md`、`diagnose-forgetting.md`、`plan-daily.md`；
    - 可在软件内直接微调提示词（例如针对特定大厂提高追问严格度），**无需重新编译安装包**；
    - 每次 AI 判分除返回结构化得分点判定外，还会附带 **1 个最致命二层追问**，点一下 **「+ 加入当前追问链」** 即可永久写入原 Markdown 文件。
 3. **面经一键转卡 + 小林 `CS-Base` 仓库蒸馏**
@@ -103,7 +108,7 @@ cd CardDrill
 npm ci
 npm run dev
 
-# 全量测试（24/24）与类型/生产构建
+# 全量测试（33/33）与类型/生产构建
 npm test
 npm run build
 
@@ -111,6 +116,6 @@ npm run build
 npm run tauri build -- --bundles nsis
 ```
 
-推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.1.3 && git push origin v0.1.3`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.2.0 && git push origin v0.2.0`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
 
 完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。
