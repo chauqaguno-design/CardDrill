@@ -23,8 +23,8 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 
 ## 软件界面与核心流程实拍
 
-### 1. 三栏高密度刷题台 · 原子得分点实时判分（内置 228 题）
-告别“看一眼觉得会了”的虚假记忆——每题拆解为 **3–5 条可检验原子得分点**，支持全键盘盲操勾选（答出 / 模糊 / 漏答），实时预览状态迁移与下次复习日期；左侧完整支持 **八股基础 / 算法 LeetCode / 项目深挖** 三板块及 **`↳ 链:` 追问链**。
+### 1. 三栏高密度刷题台 · 原子得分点与手册级解析（内置 228 题）
+告别“看一眼觉得会了”的虚假记忆——默认**隐藏得分点防剧透**，独立回忆后按 `Space` 展开 **3–5 条原子得分点**盲操勾选（答出 / 模糊 / 漏答），实时预览状态迁移与下次复习日期；180 道八股题均经 Gemini 深度润色，内置 **Markdown 对比表、ASCII 流程图与「💡 面试追问点」提示卡片**，左侧支持 **八股基础 / 算法 LeetCode / 项目深挖** 三板块及 **`↳ 链:` 追问链**。
 
 ![CardDrill 三栏工作台：228 题目录树与原子得分点实时自测](docs/images/01-studio-review.png)
 
@@ -86,7 +86,7 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 | `1` – `9` | 勾选 / 取消第 N 条原子得分点（答出） |
 | `Shift + 1..9` | 标记 / 取消第 N 条得分点为「模糊」 |
 | `A` | 全部答出（全中） |
-| `Space` | 展开 / 收起「完整答案」 |
+| `Space` | 首次按展开「原子得分点」（防剧透），再次按展开 / 收起「完整答案」 |
 | `G` / `Ctrl + Enter` | 触发本机 `gemini` / `codex` CLI 考官判分 |
 | `Enter` | 提交当前卡片并切到下一题 |
 | `↑` / `↓` | 返回上一题复核 / 跳过当前题 |
@@ -111,6 +111,6 @@ npm run build
 npm run tauri build -- --bundles nsis
 ```
 
-推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.1.1 && git push origin v0.1.1`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.1.2 && git push origin v0.1.2`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
 
 完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。

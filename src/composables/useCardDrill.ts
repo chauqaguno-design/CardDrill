@@ -36,6 +36,7 @@ export function useCardDrill() {
   const answer = ref('')
   const code = ref('')
   const aiMode = ref(false)
+  const showRubric = ref(false)
   const showAnswer = ref(false)
   const lcAc = ref<LeetCodeAcMode>('independent')
   const lcMinutes = ref<number | undefined>()
@@ -102,7 +103,7 @@ export function useCardDrill() {
   function clearFilters() { query.value = ''; mastery.value = ''; highFreqOnly.value = false; pillar.value = ''; category.value = ''; chain.value = '' }
   function resetDraft() {
     marks.value = currentCard.value?.rubric.map(() => 'missed') ?? []
-    answer.value = ''; code.value = ''; followUpAnswer.value=''; showAnswer.value = false
+    answer.value = ''; code.value = ''; followUpAnswer.value=''; showRubric.value = false; showAnswer.value = false
     lcAc.value = 'independent'; lcMinutes.value = undefined; lcTags.value = []
     judge.value = null; judgedBy.value = null; judgeError.value = ''
   }
@@ -219,8 +220,9 @@ export function useCardDrill() {
       if (currentCard.value?.id !== card.id) return
       judge.value = result; judgedBy.value = provider
       marks.value = card.rubric.map((_, i) => result.rubricResults.find(r => r.index === i)?.status ?? 'missed')
+      showRubric.value = true
       if (result.lcDiagnosis?.stuckTags) lcTags.value = result.lcDiagnosis.stuckTags
-    } catch (e) { judgeError.value = String(e) + ' 可继续手动勾选。' }
+    } catch (e) { judgeError.value = String(e) + ' 可继续手动勾选。'; showRubric.value = true }
     finally { judging.value = false }
   }
   function targetPath(draft: DistilledCardDraft) {
@@ -294,7 +296,7 @@ export function useCardDrill() {
     await refresh();startRound();notify('备份已恢复')
   }
   watch(query, () => { if (query.value) setFilter() })
-  return reactive({ bridge, snapshot, store, availability, cards, loading, view, query, mastery, highFreqOnly, pillar, category, chain, roundPreset, roundCards, currentIndex, completedInRound, marks, answer, code, aiMode, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError, modal, editing, toast, stats, counts, filteredCards, currentCard, preview, cramCards, diagnosis, diagnosing, diagnosisError, mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
+  return reactive({ bridge, snapshot, store, availability, cards, loading, view, query, mastery, highFreqOnly, pillar, category, chain, roundPreset, roundCards, currentIndex, completedInRound, marks, answer, code, aiMode, showRubric, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError, modal, editing, toast, stats, counts, filteredCards, currentCard, preview, cramCards, diagnosis, diagnosing, diagnosisError, mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
     notify, persist, progressFor, boot, refresh, clearFilters, selectView, selectGroup, setFilter, startRound, practice, priorityRound, goTo, toggleMark, allHit, skip, submit, setTheme, zoom, runJudge, addFollowUp, distill, matchDraft, applyDrafts, saveDraft, runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock })
 }
 

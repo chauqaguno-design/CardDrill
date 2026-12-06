@@ -78,25 +78,73 @@ fn split_card_blocks(text: &str) -> Vec<&str> {
 fn card_key(block: &str) -> &str {
     block.lines().next().unwrap_or("").trim_start_matches("## ").split_whitespace().next().unwrap_or("")
 }
+fn fnv1a_hex(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
 fn install_defaults(source: &Path, target: &Path) -> Result<()> {
     fs::create_dir_all(target).map_err(err)?;
+    let track_hashes = source.join("cards").is_dir();
+    let hash_file = target.join(".carddrill/bundled-hashes.json");
+    let mut hashes: std::collections::BTreeMap<String, String> = if track_hashes {
+        fs::read(&hash_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    let mut hashes_dirty = false;
     for (rel, path) in markdown_files(source) {
         let dest = target.join(&rel);
+        let src_bytes = fs::read(&path).map_err(err)?;
+        let src_hash = fnv1a_hex(&src_bytes);
         if !dest.exists() {
-            atomic_write(&dest, &fs::read(path).map_err(err)?)?;
+            atomic_write(&dest, &src_bytes)?;
+            if track_hashes { hashes.insert(rel, src_hash); hashes_dirty = true; }
         } else if rel.starts_with("cards/") {
-            if let (Ok(src_txt), Ok(dst_txt)) = (fs::read_to_string(&path), fs::read_to_string(&dest)) {
-                let existing: std::collections::HashSet<&str> = split_card_blocks(&dst_txt).into_iter().map(card_key).filter(|k| !k.is_empty()).collect();
-                let missing: Vec<&str> = split_card_blocks(&src_txt).into_iter().filter(|b| {
-                    let k = card_key(b);
-                    !k.is_empty() && !existing.contains(k)
-                }).collect();
-                if !missing.is_empty() {
-                    let merged = format!("{}\n\n{}\n", dst_txt.trim_end(), missing.join("\n\n"));
-                    atomic_write(&dest, merged.as_bytes())?;
+            if let (Ok(src_txt), Ok(dst_bytes)) = (String::from_utf8(src_bytes), fs::read(&dest)) {
+                let dst_hash = fnv1a_hex(&dst_bytes);
+                let prev_hash = hashes.get(&rel).cloned();
+                let dst_txt = String::from_utf8_lossy(&dst_bytes);
+                let is_legacy_bagu = rel.starts_with("cards/1.八股基础/")
+                    && prev_hash.is_none()
+                    && !dst_txt.contains("面试追问点")
+                    && src_txt.len() > dst_txt.len().saturating_mul(2);
+                if (prev_hash.as_deref() == Some(dst_hash.as_str()) && dst_hash != src_hash) || is_legacy_bagu {
+                    let src_keys: std::collections::HashSet<&str> = split_card_blocks(&src_txt).into_iter().map(card_key).filter(|k| !k.is_empty()).collect();
+                    let user_extras: Vec<&str> = split_card_blocks(&dst_txt).into_iter().filter(|b| {
+                        let k = card_key(b);
+                        !k.is_empty() && !src_keys.contains(k)
+                    }).collect();
+                    let upgraded = if user_extras.is_empty() {
+                        src_txt.clone()
+                    } else {
+                        format!("{}\n\n{}\n", src_txt.trim_end(), user_extras.join("\n\n"))
+                    };
+                    atomic_write(&dest, upgraded.as_bytes())?;
+                    if track_hashes { hashes.insert(rel, fnv1a_hex(upgraded.as_bytes())); hashes_dirty = true; }
+                } else {
+                    let existing: std::collections::HashSet<&str> = split_card_blocks(&dst_txt).into_iter().map(card_key).filter(|k| !k.is_empty()).collect();
+                    let missing: Vec<&str> = split_card_blocks(&src_txt).into_iter().filter(|b| {
+                        let k = card_key(b);
+                        !k.is_empty() && !existing.contains(k)
+                    }).collect();
+                    if !missing.is_empty() {
+                        let merged = format!("{}\n\n{}\n", dst_txt.trim_end(), missing.join("\n\n"));
+                        atomic_write(&dest, merged.as_bytes())?;
+                        if track_hashes { hashes.insert(rel, fnv1a_hex(merged.as_bytes())); hashes_dirty = true; }
+                    } else if track_hashes && prev_hash.is_none() && dst_hash == src_hash {
+                        hashes.insert(rel, src_hash);
+                        hashes_dirty = true;
+                    }
                 }
             }
         }
+    }
+    if track_hashes && hashes_dirty {
+        atomic_write(&hash_file, &serde_json::to_vec_pretty(&hashes).map_err(err)?)?;
     }
     let legacy = target.join("cards/1.八股基础/1.4 计算机网络与操作系统.md");
     if legacy.is_file() && target.join("cards/1.八股基础/1.5 计算机网络.md").is_file() && target.join("cards/1.八股基础/1.6 操作系统.md").is_file() {

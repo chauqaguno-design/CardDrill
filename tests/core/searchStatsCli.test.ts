@@ -52,6 +52,12 @@ describe('Search, statistics and CLI protocol',()=>{
     expect(html).not.toContain('<script>')
     expect(html).not.toContain('<img')
     expect(html).not.toContain('href="javascript:')
+    const rich = renderSafeMarkdown('| 维度 | 结论 |\n| :--- | ---: |\n| **并发** | `O(1)` <script> |\n\n> 💡 面试追问点：如何保证 `$O(\\log N)$`？')
+    expect(rich).toContain('<table class="md-table">')
+    expect(rich).toContain('<strong>并发</strong>')
+    expect(rich).toContain('<code>O(1)</code>')
+    expect(rich).toContain('<blockquote class="callout tip">')
+    expect(rich).not.toContain('<script>')
   })
 })
 describe('Browser persistence / backup',()=>{

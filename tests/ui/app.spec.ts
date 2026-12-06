@@ -29,9 +29,15 @@ describe('CardDrill 工作台',()=>{
     expect(w.findAll('.data-table tbody tr').length).toBeGreaterThan(10)
     expect(w.text()).toContain('练习此题')
   })
-  it('marks checklist points with clicks, shortcuts, preview and saves progress',async()=>{
+  it('hides rubric until revealed, then marks checklist points, previews and saves progress',async()=>{
     const w=await mountApp()
     const checklist=()=>w.findAll('[data-rubric-index]')
+    expect(checklist()).toHaveLength(0)
+    expect(w.find('[data-testid="rubric-hidden"]').exists()).toBe(true)
+    await key('1',{code:'Digit1'})
+    await key('a')
+    expect(checklist()).toHaveLength(0)
+    await w.get('[data-testid="reveal-rubric"]').trigger('click')
     const count=checklist().length
     expect(count).toBeGreaterThanOrEqual(2)
     const firstCardId=w.get('.queue-card.active .queue-meta > span:first-child').text()
@@ -47,6 +53,7 @@ describe('CardDrill 工作台',()=>{
     expect(checklist().every(r=>r.classes().includes('hit'))).toBe(true)
     expect(w.get('[data-testid="review-preview"]').text()).toContain('答对')
     await key('Enter')
+    expect(checklist()).toHaveLength(0)
     const store=await getPlatformBridge().loadProgress()
     expect(store.cards[firstCardId]?.status).toBe('mastered')
     expect(store.cards[firstCardId]?.history).toHaveLength(1)
@@ -87,6 +94,8 @@ describe('CardDrill 工作台',()=>{
     await w.get('[data-view="mock"]').trigger('click')
     await w.findAll('.preset-grid button').find(b=>b.text()==='综合 30 分钟')!.trigger('click')
     await w.findAll('button').find(b=>b.text()==='开始模拟面试')!.trigger('click')
+    expect(w.findAll('[data-rubric-index]')).toHaveLength(0)
+    await w.get('[data-testid="reveal-rubric"]').trigger('click')
     await w.get('[data-testid="submit-review"]').trigger('click')
     await w.findAll('button').find(b=>b.text()==='结束面试')!.trigger('click')
     expect(w.text()).toContain('模拟面试评分卡')
@@ -99,16 +108,18 @@ describe('CardDrill 工作台',()=>{
     expect(Object.values(p.cards)[0].rubricMissCounts.every(n=>n===1)).toBe(true)
   })
   it('fills rubric from CLI results and appends the follow-up to its Markdown chain',async()=>{
-    let count=0
+    let count=4
     vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/status')
       ? {gemini:true,codex:false,mode:'web-dev'}
       : {ok:true,raw:JSON.stringify({rubric_results:Array.from({length:count},(_,index)=>({index,status:index===0?'fuzzy':'hit',reason:'判分依据'})),feedback:'检查关键点',follow_up:{question:'测试追问：进一步解释关键机制？',suggested_points:['解释原因','说明边界']}})}})))
     const w=await mountApp()
-    count=w.findAll('[data-rubric-index]').length
+    expect(w.findAll('[data-rubric-index]')).toHaveLength(0)
     await w.findAll('.segmented button')[1].trigger('click')
+    expect(w.findAll('[data-rubric-index]')).toHaveLength(0)
     await w.get('.answer-input textarea').setValue('我的独立解释')
     await w.findAll('.answer-input button').find(b=>b.text().includes('CLI 判分'))!.trigger('click')
     await flushPromises()
+    expect(w.findAll('[data-rubric-index]').length).toBeGreaterThanOrEqual(2)
     expect(w.findAll('[data-rubric-index]')[0].classes()).toContain('fuzzy')
     expect(w.text()).toContain('判分依据')
     expect(w.text()).toContain('测试追问')
