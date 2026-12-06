@@ -1,0 +1,75 @@
+import { describe,it,expect,beforeEach } from 'vitest'
+import { searchCards,findSimilarCard,computeDeckStats,applyReviewOutcome,parseJudgeResponse,parseDistillResponse,parseDiagnoseResponse,renderSafeMarkdown,buildJudgePrompt } from '../../src/core'
+import type { Card } from '../../src/core'
+import { WebBridge,createDefaultProgressStore,exportBackupJson,importBackupJson } from '../../src/bridge'
+const c:Card={id:'java-19',title:'ConcurrentHashMap 如何实现并发安全？',pillar:'bagu',section:'八股',category:'Java',chain:'ConcurrentHashMap',freq:3,tags:['CAS'],rubric:['空桶 CAS','锁桶头'],answer:'volatile 可见性',sourcePath:'cards/java.md',orderInFile:0}
+const lc:Card={...c,id:'LC-146',title:'LRU 缓存',pillar:'leetcode',difficulty:'Medium',lcSlug:'lru-cache',rubric:['哈希表','双向链表']}
+describe('Search, statistics and CLI protocol',()=>{
+  it('matches mixed English/CJK and dedups similar questions',()=>{
+    expect(searchCards([c,lc],'concurrenthashmap 并发')).toEqual([c])
+    expect(searchCards([c,lc],'volatile')).toEqual([c,lc])
+    expect(findSimilarCard([c,lc],'ConcurrentHashMap 如何实现并发安全')).toMatchObject({card:c,similarity:1})
+    expect(findSimilarCard([c,lc],'LRU 缓存机制')?.card).toBe(lc)
+    expect(findSimilarCard([c,lc],'背包问题')).toBeNull()
+  })
+  it('counts mastered states, high-frequency, forgotten points, heatmaps and stuck tags',()=>{
+    const t='2026-12-06', p=applyReviewOutcome(lc,undefined,['missed','hit'],t,{stuckTags:['边界错','无思路'],lcAc:'failed'})
+    const stats=computeDeckStats([c,lc],{[lc.id]:p},{[t]:12,'2026-12-05':4},t)
+    expect(stats).toMatchObject({total:2,unseen:1,wrong:1,wrongBookCount:1,highFreqCount:2,dueCount:1})
+    expect(stats.byPillar.leetcode.wrong).toBe(1)
+    expect(stats.topForgottenPoints[0]).toMatchObject({cardId:lc.id,point:'哈希表',missCount:1})
+    expect(stats.leetcodeStuckMatrix.find(r=>r.tag==='边界错')).toMatchObject({count:1,Medium:1})
+    expect(stats.heatmap).toHaveLength(84)
+    expect(stats.heatmap.at(-1)).toEqual({date:t,count:12,level:4})
+    expect(stats.heatmap.at(-2)?.level).toBe(2)
+  })
+  const judge={rubric_results:[{index:1,status:'missed',reason:'缺少机制'},{index:0,status:'hit',reason:'准确 {CAS}'}],feedback:'反馈',follow_up:{question:'size?',suggested_points:['分片计数']},lc_diagnosis:{time_complexity:'O(n)',stuck_tags:['边界错']}}
+  it('extracts strict JSON from noise, fenced JSON and Gemini envelope',()=>{
+    const raw='log [INFO]\n'+JSON.stringify({response:'```json\n'+JSON.stringify(judge)+'\n```'})+'\nfinished'
+    const result=parseJudgeResponse(raw,2)
+    expect(result.rubricResults.map(i=>i.status)).toEqual(['hit','missed'])
+    expect(result.followUp?.suggestedPoints).toEqual(['分片计数'])
+    expect(result.lcDiagnosis?.stuckTags).toEqual(['边界错'])
+    expect(buildJudgePrompt('考官',c,'我的回答')).toContain('rubric_results')
+    expect(()=>parseJudgeResponse(JSON.stringify(judge),3)).toThrow()
+    expect(()=>parseJudgeResponse(JSON.stringify({...judge,rubric_results:[judge.rubric_results[0],judge.rubric_results[0]]}),2)).toThrow()
+  })
+  it('validates distill and diagnosis output',()=>{
+    const draft={title:'新题',pillar:'bagu',category:'Java',rubric:['原子点'],answer:'答案',tags:[],matched_existing_card_id:c.id}
+    expect(parseDistillResponse('noise\n'+JSON.stringify({cards:[draft]}))[0]).toMatchObject({matchedExistingCardId:c.id,title:'新题'})
+    expect(()=>parseDistillResponse(JSON.stringify({cards:[{...draft,rubric:[]}]}))).toThrow()
+    expect(parseDiagnoseResponse(JSON.stringify({summary:'总结',weak_areas:[{area:'Java',reason:'漏答',action:'复习'}],priority_card_ids:[c.id],today_plan:'练习'}))).toMatchObject({priorityCardIds:[c.id],todayPlan:'练习'})
+  })
+  it('renders safe headings, code, bold, lists, quotes and HTTPS links',()=>{
+    const html=renderSafeMarkdown('## 标题\n### 小标题\n**重点** `x<y`\n- item\n1. first\n> quote\n```js\n<script>alert(1)</script>\n```\n<img src=x onerror=alert(1)>\n[安全](https://example.com) [不安全](javascript:alert(1))')
+    expect(html).toContain('<h2>标题</h2>')
+    expect(html).toContain('<strong>重点</strong>')
+    expect(html).toContain('<code>x&lt;y</code>')
+    expect(html).toContain('<ul>')
+    expect(html).toContain('<ol>')
+    expect(html).toContain('<blockquote>quote</blockquote>')
+    expect(html).toContain('href="https://example.com"')
+    expect(html).not.toContain('<script>')
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('href="javascript:')
+  })
+})
+describe('Browser persistence / backup',()=>{
+  beforeEach(()=>localStorage.clear())
+  it('overlays files and skills, restores progress and exports full backup',async()=>{
+    const bridge=new WebBridge(), original=await bridge.loadDeck()
+    const path=original.files[0].relativePath
+    await bridge.saveMarkdownFile(path,'edited')
+    await bridge.saveSkill('interviewer-bagu','edited skill')
+    const store=createDefaultProgressStore();store.dailyActivity['2026-12-06']=3
+    await bridge.saveProgress(store)
+    expect(await bridge.loadProgress()).toEqual(store)
+    const deck=await bridge.loadDeck()
+    expect(deck.files.find(f=>f.relativePath===path)?.content).toBe('edited')
+    expect(deck.skills['interviewer-bagu']).toBe('edited skill')
+    const backup=importBackupJson(exportBackupJson(deck,store))
+    expect(backup.progress).toEqual(store)
+    expect(backup.customFiles).toContainEqual({relativePath:'skills/interviewer-bagu.md',content:'edited skill'})
+    expect(()=>importBackupJson('{"customFiles":[{"relativePath":"../escape.md","content":"x"}]}')).toThrow()
+  })
+})

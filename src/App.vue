@@ -1,0 +1,31 @@
+<script setup lang="ts">
+import { onMounted,onUnmounted,provide,computed } from 'vue'
+import {cardDrillKey,useCardDrill} from './composables/useCardDrill'
+import TopBar from './components/TopBar.vue'
+import SidebarNav from './components/SidebarNav.vue'
+import CardQueue from './components/CardQueue.vue'
+import ReviewStage from './components/ReviewStage.vue'
+import AllCardsView from './components/AllCardsView.vue'
+import CramModeView from './components/CramModeView.vue'
+import MockInterviewView from './components/MockInterviewView.vue'
+import StatsView from './components/StatsView.vue'
+import ToolboxModal from './components/ToolboxModal.vue'
+const d=useCardDrill()
+provide(cardDrillKey,d)
+const reviewing=computed(()=>['review','queue','wrong'].includes(d.view))
+function key(e:KeyboardEvent){if(e.key==='/'&&!d.modal&&!(e.target as HTMLElement)?.matches?.('input,textarea,select,[contenteditable="true"]')){e.preventDefault();document.getElementById('global-search')?.focus()}}
+onMounted(()=>{void d.boot();window.addEventListener('keydown',key)})
+onUnmounted(()=>window.removeEventListener('keydown',key))
+</script>
+<template>
+  <div id="card-drill" class="app-shell" :data-theme="d.store.settings.theme" :style="{fontSize: (14*d.store.settings.fontScale/100)+'px'}">
+    <TopBar/>
+    <div class="workspace">
+      <SidebarNav/>
+      <template v-if="d.loading"><main class="main-pane"><div class="empty-state"><span class="empty-icon">◷</span><h2>正在读取本地题库…</h2></div></main></template>
+      <template v-else><CardQueue v-if="reviewing"/><main :class="['main-pane','pane', { 'review-main':reviewing }]"><ReviewStage v-if="reviewing"/><AllCardsView v-else-if="d.view==='all'"/><CramModeView v-else-if="d.view==='cram'"/><MockInterviewView v-else-if="d.view==='mock'"/><StatsView v-else-if="d.view==='stats'"/></main></template>
+    </div>
+    <ToolboxModal/>
+    <div v-if="d.toast" class="toast" role="status">{{ d.toast }}</div>
+  </div>
+</template>

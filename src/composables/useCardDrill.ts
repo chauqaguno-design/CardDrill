@@ -1,0 +1,307 @@
+import { computed, inject, reactive, ref, watch, type InjectionKey } from 'vue'
+import {
+  type Card, type CardPillar, type MasteryStatus, type RubricMark, type RoundPreset,
+  type ProgressStore, type DeckSnapshot, type CliAvailability, type CliJudgeResult, type DistilledCardDraft,
+  type ForgettingDiagnosis, type SkillId, type ThemeId, type LeetCodeAcMode, type StuckTag,
+  parseDeckFiles, createInitialProgress, previewReviewOutcome, applyReviewOutcome, buildReviewRound,
+  searchCards, buildJudgePrompt, parseJudgeResponse, buildDistillPrompt, buildMianjingPrompt,
+  parseDistillResponse, buildDiagnosePrompt, parseDiagnoseResponse, computeDeckStats, findSimilarCard,
+  appendCardToMarkdown, bumpCardFreqInMarkdown, serializeCardToMarkdown, buildCramCards, buildMockInterviewRound, computeWeightedScore
+} from '../core'
+import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson } from '../bridge'
+import { localDay } from './uiLabels'
+
+export type View = 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
+export type ToolboxTab = 'mianjing' | 'xiaolin' | 'editor' | 'settings'
+
+export function useCardDrill() {
+  const bridge = getPlatformBridge()
+  const snapshot = ref<DeckSnapshot | null>(null)
+  const store = ref<ProgressStore>(createDefaultProgressStore())
+  const availability = ref<CliAvailability>({ gemini: false, codex: false, mode: 'web-dev' })
+  const cards = ref<Card[]>([])
+  const loading = ref(true)
+  const view = ref<View>('review')
+  const query = ref('')
+  const mastery = ref<MasteryStatus | ''>('')
+  const highFreqOnly = ref(false)
+  const pillar = ref<CardPillar | ''>('')
+  const category = ref('')
+  const chain = ref('')
+  const roundPreset = ref<RoundPreset>('balanced')
+  const roundCards = ref<Card[]>([])
+  const currentIndex = ref(0)
+  const completedInRound = ref<string[]>([])
+  const marks = ref<RubricMark[]>([])
+  const answer = ref('')
+  const code = ref('')
+  const aiMode = ref(false)
+  const showAnswer = ref(false)
+  const lcAc = ref<LeetCodeAcMode>('independent')
+  const lcMinutes = ref<number | undefined>()
+  const lcTags = ref<StuckTag[]>([])
+  const judge = ref<CliJudgeResult | null>(null)
+  const judgedBy = ref<'gemini' | 'codex' | null>(null)
+  const judging = ref(false)
+  const judgeError = ref('')
+  const modal = ref<ToolboxTab | null>(null)
+  const editing = ref<Card | null>(null)
+  const toast = ref('')
+  let toastTimeout: ReturnType<typeof setTimeout>
+  let saveTail = Promise.resolve()
+  const diagnosis = ref<ForgettingDiagnosis | null>(null)
+  const diagnosing = ref(false)
+  const diagnosisError = ref('')
+  const mockResults = ref<{ card: Card; marks: RubricMark[]; lcAc: LeetCodeAcMode; lcMinutes?: number; stuckTags: StuckTag[]; score: ReturnType<typeof computeWeightedScore>; followUpAnswer?: string }[]>([])
+  const followUpAnswer = ref('')
+  const mockActive = ref(false)
+  const mockFinished = ref(false)
+  const mockSaved = ref(false)
+  const mockStartedAt = ref(0)
+
+  function notify(message: string) {
+    toast.value = message
+    clearTimeout(toastTimeout)
+    toastTimeout = setTimeout(() => toast.value = '', 4000)
+  }
+  function persist() {
+    store.value.updatedAt = new Date().toISOString()
+    const data = JSON.parse(JSON.stringify(store.value)) as ProgressStore
+    saveTail = saveTail.catch(() => {}).then(() => bridge.saveProgress(data))
+    return saveTail.catch(e => notify('保存失败：' + String(e)))
+  }
+  const progressFor = (card: Card) => store.value.cards[card.id] ?? createInitialProgress(card)
+  const stats = computed(() => computeDeckStats(cards.value, store.value.cards, store.value.dailyActivity, localDay()))
+  const counts = computed(() => {
+    const c = { wrong: 0, fuzzy: 0, mastered: 0, unseen: 0, due: 0, wrongBook: 0 }
+    for (const card of cards.value) {
+      const p = progressFor(card)
+      c[p.status]++
+      if (!p.dueAt || p.dueAt <= localDay()) c.due++
+      if (p.inWrongBook) c.wrongBook++
+    }
+    return c
+  })
+  const filteredCards = computed(() => searchCards(cards.value, query.value).filter(card =>
+    (!mastery.value || progressFor(card).status === mastery.value) &&
+    (!highFreqOnly.value || card.freq >= 2) &&
+    (!pillar.value || card.pillar === pillar.value) &&
+    (!category.value || card.category === category.value) &&
+    (!chain.value || card.chain === chain.value)))
+  const currentCard = computed(() => roundCards.value[currentIndex.value])
+  const outcomeInput = computed(() => ({
+    marks: marks.value, mode: judgedBy.value === 'gemini' ? 'gemini_cli' as const : judgedBy.value === 'codex' ? 'codex_cli' as const : 'manual' as const,
+    lcAc: lcAc.value, lcMinutes: lcMinutes.value, stuckTags: lcTags.value, lastCode: code.value
+  }))
+  const preview = computed(() => currentCard.value ? previewReviewOutcome(currentCard.value, progressFor(currentCard.value), marks.value, localDay(), outcomeInput.value) : null)
+  const cramCards = computed(() => {
+    const selected = buildCramCards(cards.value, store.value.cards, localDay())
+    return [...selected, ...cards.value.filter(c=>!selected.some(s=>s.id===c.id)&&progressFor(c).rubricMissCounts.some(n=>n>=2))]
+  })
+
+  function clearFilters() { query.value = ''; mastery.value = ''; highFreqOnly.value = false; pillar.value = ''; category.value = ''; chain.value = '' }
+  function resetDraft() {
+    marks.value = currentCard.value?.rubric.map(() => 'missed') ?? []
+    answer.value = ''; code.value = ''; followUpAnswer.value=''; showAnswer.value = false
+    lcAc.value = 'independent'; lcMinutes.value = undefined; lcTags.value = []
+    judge.value = null; judgedBy.value = null; judgeError.value = ''
+  }
+  function startRound(preset: RoundPreset = 'balanced', custom?: Card[]) {
+    const previousRound=roundCards.value
+    roundPreset.value = preset
+    roundCards.value = custom ?? (preset==='custom' ? previousRound : buildReviewRound(filteredCards.value, store.value.cards, preset, { size: store.value.settings.roundSize, todayIso: localDay() }))
+    currentIndex.value = 0
+    completedInRound.value = []
+    resetDraft()
+  }
+  function selectView(next: View) {
+    if (next === view.value) { if(next==='all')clearFilters(); return }
+    if (mockActive.value && next !== 'mock') finishMock()
+    view.value = next
+    if (next === 'review' || next === 'queue' || next === 'wrong') {
+      clearFilters()
+      startRound(next === 'review' ? 'balanced' : next === 'queue' ? 'due_and_wrong' : 'wrong_book')
+    }
+  }
+  function selectGroup(p: CardPillar | '', c = '', ch = '') {
+    if (mockActive.value)finishMock()
+    pillar.value = p; category.value = c; chain.value = ch
+    view.value = 'all'
+  }
+  function setFilter() { if(mockActive.value)finishMock();view.value = 'all' }
+  function practice(card: Card) { view.value = 'review'; startRound('custom', [card]) }
+  function priorityRound(ids: string[]) {
+    const chosen = ids.map(id => cards.value.find(c => c.id === id)).filter((c): c is Card => !!c)
+    if (!chosen.length) { notify('暂无待特训题目'); return }
+    view.value = 'review'; startRound('custom', chosen)
+  }
+  function goTo(index: number) {
+    if (index < 0 || index >= roundCards.value.length) return
+    currentIndex.value = index; resetDraft()
+  }
+  function toggleMark(index: number, mark: RubricMark = 'hit') {
+    if (index < 0 || index >= marks.value.length) return
+    marks.value[index] = marks.value[index] === mark ? 'missed' : mark
+  }
+  function allHit() { marks.value = marks.value.map(() => 'hit') }
+  function skip() { if (currentIndex.value < roundCards.value.length - 1) goTo(currentIndex.value + 1); else { currentIndex.value = roundCards.value.length; resetDraft(); if(view.value==='mock'&&mockActive.value) finishMock() } }
+  async function submit() {
+    const card = currentCard.value
+    if (!card) return
+    if (view.value === 'mock' && mockActive.value) {
+      const score=computeWeightedScore(marks.value,progressFor(card).rubricMissCounts,{pillar:card.pillar,difficulty:card.difficulty,lcAc:lcAc.value,lcMinutes:lcMinutes.value})
+      mockResults.value = [...mockResults.value.filter(x => x.card.id !== card.id), { card, marks: [...marks.value], lcAc: lcAc.value, lcMinutes: lcMinutes.value, stuckTags: [...lcTags.value],score,followUpAnswer:followUpAnswer.value }]
+    } else {
+      store.value.cards[card.id] = applyReviewOutcome(card, progressFor(card), marks.value, new Date().toISOString(), outcomeInput.value)
+      const today = localDay()
+      store.value.dailyActivity[today] = (store.value.dailyActivity[today] ?? 0) + 1
+      void persist()
+    }
+    if (!completedInRound.value.includes(card.id)) completedInRound.value.push(card.id)
+    skip()
+    if (view.value === 'mock' && currentIndex.value >= roundCards.value.length) finishMock()
+  }
+  function startMock(p = 'mixed', custom?: {baguCount:number; projectCount:number; leetcodeCount:number}) {
+    const options = custom ?? (p === 'mixed' ? {baguCount:2,projectCount:1,leetcodeCount:1} : {baguCount:p==='bagu'?4:0,projectCount:p==='project'?4:0,leetcodeCount:p==='leetcode'?4:0})
+    const session = buildMockInterviewRound(cards.value, store.value.cards, {...options,todayIso:localDay()})
+    if(!session.length){notify('本场没有可用题目');return}
+    startRound('custom', session)
+    mockResults.value = []; mockActive.value = true; mockFinished.value = false; mockSaved.value = false
+    mockStartedAt.value = Date.now()
+    view.value = 'mock'
+  }
+  function finishMock() { mockActive.value = false; mockFinished.value = true }
+  async function saveMock() {
+    if (mockSaved.value) return
+    for (const result of mockResults.value.filter(x => x.marks.some(m => m !== 'hit'))) {
+      const p = applyReviewOutcome(result.card, progressFor(result.card), result.marks, new Date().toISOString(), { mode: 'mock_interview', lcAc: result.lcAc, lcMinutes: result.lcMinutes, stuckTags: result.stuckTags })
+      p.dueAt = localDay()
+      store.value.cards[result.card.id] = p
+      const day = localDay(); store.value.dailyActivity[day] = (store.value.dailyActivity[day] ?? 0) + 1
+    }
+    mockSaved.value = true; await persist(); notify('本场漏点已写入复习队列')
+  }
+  async function refresh() {
+    const deck = await bridge.loadDeck()
+    snapshot.value = deck
+    cards.value = parseDeckFiles(deck.files)
+    roundCards.value = roundCards.value.map(c => cards.value.find(n => n.id === c.id)).filter((c): c is Card => !!c)
+  }
+  async function boot() {
+    loading.value = true
+    try {
+      const [p, a] = await Promise.all([bridge.loadProgress(), bridge.checkCliStatus()])
+      store.value = p; availability.value = a
+      await refresh(); startRound()
+    } catch (e) { notify('加载失败：' + String(e)) }
+    finally { loading.value = false }
+  }
+  function setTheme(theme: ThemeId) { store.value.settings.theme = theme; void persist() }
+  function zoom(step: number) { store.value.settings.fontScale = Math.max(85, Math.min(130, store.value.settings.fontScale + step)); void persist() }
+  async function runPrompt(prompt: string) {
+    const provider = store.value.settings.cliProvider
+    if (!availability.value[provider]) throw new Error(`${provider} CLI 未检测到，请在设置中安装或切换；也可以手动操作。`)
+    const r = await bridge.runCliPrompt(provider, prompt, 30000)
+    if (!r.ok) throw new Error(r.error || 'CLI 调用失败')
+    return r.raw
+  }
+  async function runJudge() {
+    const card = currentCard.value
+    if (!card || judging.value) return
+    aiMode.value = true; judgeError.value = ''
+    if (!answer.value.trim() && !code.value.trim()) { judgeError.value = '请先输入作答或代码。'; return }
+    judging.value = true
+    const provider = store.value.settings.cliProvider
+    const skillId: SkillId = card.pillar === 'bagu' ? 'interviewer-bagu' : card.pillar === 'leetcode' ? 'interviewer-algo' : 'interviewer-project'
+    try {
+      const raw = await runPrompt(buildJudgePrompt(snapshot.value?.skills[skillId] ?? '', card, answer.value, {code:code.value,lcAc:lcAc.value,lcMinutes:lcMinutes.value}))
+      const result = parseJudgeResponse(raw, card.rubric.length)
+      if (currentCard.value?.id !== card.id) return
+      judge.value = result; judgedBy.value = provider
+      marks.value = card.rubric.map((_, i) => result.rubricResults.find(r => r.index === i)?.status ?? 'missed')
+      if (result.lcDiagnosis?.stuckTags) lcTags.value = result.lcDiagnosis.stuckTags
+    } catch (e) { judgeError.value = String(e) + ' 可继续手动勾选。' }
+    finally { judging.value = false }
+  }
+  function targetPath(draft: DistilledCardDraft) {
+    return cards.value.find(c => c.pillar === draft.pillar && c.category === draft.category)?.sourcePath ??
+      `cards/${{ bagu: '1.八股基础', leetcode: '2.算法-LeetCode', project: '3.项目深挖' }[draft.pillar]}/${draft.category.replace(/[\\/:*?"<>|]/g, '_') || '新分类'}.md`
+  }
+  function draftToCard(draft: DistilledCardDraft, path: string): Card {
+    return { ...draft, id: draft.id || `CD-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, section: path.split('/')[1] || '', sourcePath: path, orderInFile: 0, freq: draft.freq ?? 1 }
+  }
+  async function saveDraft(draft: DistilledCardDraft, existing?: Card, pathOverride?: string) {
+    const path = existing?.sourcePath ?? pathOverride ?? targetPath(draft)
+    const old = snapshot.value?.files.find(f => f.relativePath === path)?.content ?? ''
+    const card = draftToCard({ ...draft, id: existing?.id ?? draft.id }, path)
+    let content: string
+    if (existing) {
+      const headings = [...old.matchAll(/^##\s+.+$/gm)]
+      const start = headings[existing.orderInFile]?.index
+      if (start === undefined) throw new Error('无法定位原卡片；请刷新后重试。')
+      const end = headings[existing.orderInFile+1]?.index ?? old.length
+      const preserved = [existing.sourceRef ? '- source_ref: '+existing.sourceRef : '', existing.isTemplate ? '- is_template: true' : ''].filter(Boolean).join('\n')
+      const serialized = serializeCardToMarkdown(card).replace('\n\n### 得分点', (preserved ? '\n'+preserved : '')+'\n\n### 得分点')
+      content = old.slice(0,start) + serialized + '\n' + old.slice(end)
+    } else content = appendCardToMarkdown(old, card)
+    await bridge.saveMarkdownFile(path, content); await refresh()
+  }
+  async function addFollowUp() {
+    const card = currentCard.value, follow = judge.value?.followUp
+    if (!card || !follow) return
+    try {
+      await saveDraft({ title: follow.question, pillar: card.pillar, category: card.category, chain: card.chain || card.title, rubric: follow.suggestedPoints, answer: follow.suggestedPoints.map(p => '- ' + p).join('\n'), tags: [], freq: 1 }, undefined, card.sourcePath)
+      judge.value = judge.value ? { ...judge.value, followUp: undefined } : null
+      notify('追问已加入题库')
+    } catch (e) { notify(String(e)) }
+  }
+  async function distill(input: string, kind: 'mianjing' | 'xiaolin', chapterPath = '手动粘贴章节') {
+    const skill = snapshot.value?.skills['distill-xiaolin'] ?? ''
+    const prompt = kind === 'mianjing' ? buildMianjingPrompt(skill, input, cards.value.map(({id,title,category})=>({id,title,category}))) : buildDistillPrompt(skill, chapterPath, input, cards.value.map(c=>c.title))
+    return parseDistillResponse(await runPrompt(prompt))
+  }
+  function matchDraft(draft: DistilledCardDraft) {
+    return cards.value.find(c => c.id === draft.matchedExistingCardId) ?? findSimilarCard(cards.value, draft.title)?.card
+  }
+  async function applyDrafts(items: { draft: DistilledCardDraft; match?: Card | null; selected: boolean }[]) {
+    for (const item of items.filter(x => x.selected)) {
+      if (item.match) {
+        const path = item.match.sourcePath
+        const old = snapshot.value?.files.find(f => f.relativePath === path)?.content ?? ''
+        const result = bumpCardFreqInMarkdown(old, item.match.id)
+        if (!result.bumped) throw new Error('未能定位原卡片：'+item.match.id)
+        await bridge.saveMarkdownFile(path, result.content); await refresh()
+      } else await saveDraft(item.draft)
+    }
+    notify('已更新题库')
+  }
+  async function runDiagnosis() {
+    diagnosing.value = true; diagnosisError.value = ''
+    try { diagnosis.value = parseDiagnoseResponse(await runPrompt(buildDiagnosePrompt(snapshot.value?.skills['diagnose-forgetting'] ?? '', stats.value))) }
+    catch (e) { diagnosisError.value = String(e) }
+    finally { diagnosing.value = false }
+  }
+  function openToolbox(tab: ToolboxTab = 'settings', card?: Card) { editing.value = card ?? null; modal.value = tab }
+  function backup() {
+    if(!snapshot.value){notify('题库尚未加载');return}
+    const url = URL.createObjectURL(new Blob([exportBackupJson(snapshot.value,store.value)], { type: 'application/json' }))
+    const a = document.createElement('a'); a.href = url; a.download = `carddrill-${localDay()}.json`; a.click(); URL.revokeObjectURL(url)
+  }
+  async function restore(file: File) {
+    const backup = importBackupJson(await file.text())
+    for(const entry of backup.customFiles??[]) await bridge.saveMarkdownFile(entry.relativePath,entry.content)
+    if(backup.progress) {store.value=backup.progress;await persist()}
+    await refresh();startRound();notify('备份已恢复')
+  }
+  watch(query, () => { if (query.value) setFilter() })
+  return reactive({ bridge, snapshot, store, availability, cards, loading, view, query, mastery, highFreqOnly, pillar, category, chain, roundPreset, roundCards, currentIndex, completedInRound, marks, answer, code, aiMode, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError, modal, editing, toast, stats, counts, filteredCards, currentCard, preview, cramCards, diagnosis, diagnosing, diagnosisError, mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
+    notify, persist, progressFor, boot, refresh, clearFilters, selectView, selectGroup, setFilter, startRound, practice, priorityRound, goTo, toggleMark, allHit, skip, submit, setTheme, zoom, runJudge, addFollowUp, distill, matchDraft, applyDrafts, saveDraft, runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock })
+}
+
+export type CardDrill = ReturnType<typeof useCardDrill>
+export const cardDrillKey: InjectionKey<CardDrill> = Symbol('carddrill')
+export function useDrill() {
+  const context = inject(cardDrillKey)
+  if (!context) throw new Error('CardDrill context unavailable')
+  return context
+}
