@@ -16,13 +16,14 @@ const tabs: { id: ToolboxTab; icon: IconName; label: string }[] = [
 const notes = ref(''), chapter = ref(''), chapterText = ref(''), busy = ref(false), error = ref('')
 const drafts = ref<{ draft: DistilledCardDraft; match?: Card | null; selected: boolean }[]>([])
 const form = ref({ title: '', pillar: 'bagu' as CardPillar, category: '', chain: '', freq: 1, tags: '', rubric: '', answer: '', difficulty: '' as '' | 'Easy' | 'Medium' | 'Hard', lcSlug: '' })
-const projectForm = ref({ name: '', subtitle: '', chain: '架构与取舍', title: '', rubric: '', answer: '' })
+const projectForm = ref({ name: '', subtitle: '', resumeText: '', chain: '架构与取舍', title: '', rubric: '', answer: '' })
+const generatedProjectCards = ref<{ draft: DistilledCardDraft; selected: boolean }[]>([])
 const skill = ref<SkillId>('interviewer-bagu'), skillText = ref('')
 
 const existingCategories = computed(() => [...new Set(d.cards.filter(c => c.pillar === form.value.pillar).map(c => c.category))])
 
 watch(() => [d.modal, d.editing], () => {
-  error.value = ''; drafts.value = []
+  error.value = ''; drafts.value = []; generatedProjectCards.value = []
   const c = d.editing
   if (d.modal === 'editor') {
     const defaultPillar = c?.pillar ?? (d.pillar || 'bagu')
@@ -30,7 +31,7 @@ watch(() => [d.modal, d.editing], () => {
     form.value = { title: c?.title ?? '', pillar: defaultPillar, category: defaultCat, chain: c?.chain ?? '', freq: c?.freq ?? 1, tags: c?.tags.join(', ') ?? '', rubric: c?.rubric.join('\n') ?? '', answer: c?.answer ?? '', difficulty: c?.difficulty ?? '', lcSlug: c?.lcSlug ?? '' }
   }
   if (d.modal === 'project') {
-    projectForm.value = { name: '', subtitle: '', chain: '架构与取舍', title: '', rubric: '', answer: '' }
+    projectForm.value = { name: '', subtitle: '', resumeText: '', chain: '架构与取舍', title: '', rubric: '', answer: '' }
   }
 }, { immediate: true })
 watch(() => [skill.value, d.snapshot?.skills], () => skillText.value = d.snapshot?.skills[skill.value] ?? '', { immediate: true })
@@ -49,7 +50,7 @@ function manual() {
   preview(lines.map(title => ({ title, pillar: 'bagu', category: '面经整理', tags: [], rubric: [], answer: '' })))
   error.value = '离线草稿：请补充每张新卡的得分点及答案，再保存。'
 }
-function updatePoints(item: typeof drafts.value[number], event: Event) { item.draft.rubric = (event.target as HTMLTextAreaElement).value.split('\n').map(p => p.trim()).filter(Boolean) }
+function updatePoints(item: { draft: DistilledCardDraft }, event: Event) { item.draft.rubric = (event.target as HTMLTextAreaElement).value.split('\n').map(p => p.trim()).filter(Boolean) }
 async function apply() {
   await task(async () => {
     const selected = drafts.value.filter(x => x.selected)
@@ -67,6 +68,23 @@ async function saveCard() {
     if (!f.title.trim() || !f.category.trim() || !rubric.length || !f.answer.trim()) throw Error('题干、分类、得分点和答案不能为空')
     await d.saveDraft({ title: f.title.trim(), pillar: f.pillar, category: f.category.trim(), chain: f.chain.trim() || undefined, freq: Math.max(1, Math.round(f.freq) || 1), tags: f.tags.split(/[,，]/).map(t => t.trim()).filter(Boolean), rubric, answer: f.answer, difficulty: f.pillar === 'leetcode' ? f.difficulty || undefined : undefined, lcSlug: f.pillar === 'leetcode' ? f.lcSlug.trim() || undefined : undefined }, d.editing ?? undefined)
     d.notify('卡片已保存'); d.modal = null
+  })
+}
+async function generateFromResume() {
+  await task(async () => {
+    const pf = projectForm.value
+    if (!pf.name.trim() || !pf.resumeText.trim()) throw Error('请先填写项目名称并粘贴简历项目描述')
+    const cards = await d.generateProjectCardsFromResume(pf.name, pf.subtitle, pf.resumeText)
+    generatedProjectCards.value = cards.map(draft => ({ draft, selected: true }))
+  })
+}
+async function applyGeneratedProject() {
+  await task(async () => {
+    const chosen = generatedProjectCards.value.filter(x => x.selected).map(x => x.draft)
+    if (!chosen.length) throw Error('请至少保留 1 张项目深挖卡片')
+    await d.createProjectDeckWithCards(projectForm.value.name, projectForm.value.subtitle, chosen)
+    generatedProjectCards.value = []
+    d.modal = null
   })
 }
 async function saveProject() {
@@ -106,10 +124,33 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
               <label>项目名称<input v-model="projectForm.name" data-testid="project-name-input" placeholder="例如 OrderWeave / 秒杀交易引擎" /></label>
               <label>一句话简介<input v-model="projectForm.subtitle" data-testid="project-subtitle-input" placeholder="例如 分布式订单与库存一致性实践" /></label>
             </div>
+
+            <!-- 方式一：贴一段简历描述，AI 一键吐出 5~8 张带追问链的项目深挖卡 -->
+            <div class="resume-gen-box">
+              <label class="field-label">方式 A · 粘贴简历项目描述，AI 一键生成 5–8 张深挖追问链卡组
+                <textarea v-model="projectForm.resumeText" data-testid="project-resume-input" rows="4" placeholder="直接复制简历里这个项目的 3–6 行描述（技术栈、负责模块、压测指标、踩过的坑）…" />
+              </label>
+              <button class="primary" :disabled="busy" data-testid="generate-project-btn" @click="generateFromResume">
+                <Icon name="sparkles" :size="14" /> AI 一键生成项目深挖卡组
+              </button>
+              <div v-if="generatedProjectCards.length" class="draft-list">
+                <h3>已生成 {{ generatedProjectCards.filter(x => x.selected).length }} 张项目深挖卡（可勾选微调）</h3>
+                <article v-for="(item, idx) in generatedProjectCards" :key="idx" class="panel form-panel">
+                  <label class="check-label"><input type="checkbox" v-model="item.selected" /><strong>{{ item.draft.title }}</strong><span v-if="item.draft.chain" class="pill">{{ item.draft.chain }}</span></label>
+                  <label class="field-label">原子得分点<textarea :value="item.draft.rubric.join('\n')" rows="3" @change="updatePoints(item, $event)" /></label>
+                </article>
+                <button class="primary" data-testid="apply-generated-project-btn" :disabled="busy" @click="applyGeneratedProject">
+                  <Icon name="rocket" :size="14" /> 确认创建独立项目并进入刷卡
+                </button>
+              </div>
+            </div>
+
+            <!-- 方式二：离线手动创建首张深挖卡 -->
+            <h3>方式 B · 离线手动录入首张深挖卡</h3>
             <label class="field-label">首条追问链<input v-model="projectForm.chain" placeholder="例如 架构与取舍 / 高并发保障" /></label>
             <label class="field-label">首张深挖题干<input v-model="projectForm.title" data-testid="project-title-input" placeholder="例如 这个项目的核心架构演进与技术选型取舍是什么？" /></label>
-            <label class="field-label">原子得分点（每行一条）<textarea v-model="projectForm.rubric" data-testid="project-rubric-input" rows="4" placeholder="背景与核心瓶颈&#10;关键架构选型及对比备选方案&#10;量化压测或线上指标结果" /></label>
-            <label class="field-label">完整答案（Markdown）<textarea v-model="projectForm.answer" data-testid="project-answer-input" rows="4" placeholder="按 STAR / 方案权衡 / 量化收益写出清晰结构…" /></label>
+            <label class="field-label">原子得分点（每行一条）<textarea v-model="projectForm.rubric" data-testid="project-rubric-input" rows="3" placeholder="背景与核心瓶颈&#10;关键架构选型及对比备选方案&#10;量化压测或线上指标结果" /></label>
+            <label class="field-label">完整答案（Markdown）<textarea v-model="projectForm.answer" data-testid="project-answer-input" rows="3" placeholder="按 STAR / 方案权衡 / 量化收益写出清晰结构…" /></label>
             <button class="primary" data-testid="create-project-submit" :disabled="busy" @click="saveProject"><Icon name="rocket" :size="14" /> 创建项目并进入刷卡</button>
           </template>
           <template v-else-if="d.modal === 'mianjing'">
@@ -176,13 +217,17 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
             <h3>本地 CLI 考官</h3>
             <div class="cli-settings">
               <label v-for="provider in ['gemini', 'codex'] as const" :key="provider" class="check-label">
-                <input type="radio" :value="provider" v-model="d.store.settings.cliProvider" @change="d.persist()" />
+                <input type="radio" :value="provider" v-model="d.store.settings.cliProvider" @change="d.persist(); d.pingResult = null" />
                 {{ provider }}
-                <span :class="['pill', d.availability[provider] ? 'text-mastered' : 'muted']">{{ d.availability[provider] ? '✓ 可用' : '未检测到' }}</span>
+                <span :class="['pill', d.availability[provider] ? 'text-mastered' : 'muted']">{{ d.availability[provider] ? '✓ 已安装' : '未检测到' }}</span>
               </label>
               <button @click="task(async () => { d.availability = await d.bridge.checkCliStatus() })">重新检测</button>
+              <button class="primary" :disabled="d.pingBusy" data-testid="ping-cli-btn" @click="d.testCliConnection()">
+                <Icon name="activity" :size="14" /> {{ d.pingBusy ? '测试中…' : '测试连接 (Ping)' }}
+              </button>
             </div>
-            <p class="notice">Gemini 安装：<code>npm i -g @google/gemini-cli</code> · Codex 安装：<code>npm i -g @openai/codex</code></p>
+            <p v-if="d.pingResult" :class="d.pingResult.ok ? 'notice' : 'error-message'" data-testid="ping-cli-result">{{ d.pingResult.message }}</p>
+            <p class="notice">Gemini CLI 安装：<code>npm i -g @google/gemini-cli</code>（终端运行 <code>gemini</code> 登录一次即可直接支持文字与 🎙 语音录音判分）</p>
             <h3>题库与备份</h3>
             <p class="muted">{{ d.snapshot?.deckDirLabel }} · {{ d.availability.mode }}</p>
             <div class="inline-actions">
@@ -190,7 +235,7 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
               <button @click="d.backup">导出 JSON 备份</button>
               <label class="file-button">导入 JSON 备份 <input type="file" accept=".json,application/json" @change="importFile" /></label>
             </div>
-            <h3>面试官 Skills 编辑器</h3>
+            <h3>面试官 & 教练 Skills 编辑器</h3>
             <select v-model="skill"><option v-for="s in skillIds" :key="s" :value="s">{{ s }}.md</option></select>
             <textarea v-model="skillText" rows="13" class="code-editor" />
             <button class="primary" :disabled="busy" @click="saveSkill">保存 Skill</button>

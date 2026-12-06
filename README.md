@@ -75,10 +75,13 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
    - `interviewer-bagu.md`、`interviewer-algo.md`、`interviewer-project.md`、`distill-xiaolin.md`、`diagnose-forgetting.md`、`plan-daily.md`；
    - 可在软件内直接微调提示词（例如针对特定大厂提高追问严格度），**无需重新编译安装包**；
    - 每次 AI 判分除返回结构化得分点判定外，还会附带 **1 个最致命二层追问**，点一下 **「+ 加入当前追问链」** 即可永久写入原 Markdown 文件。
-3. **面经一键转卡 + 小林 `CS-Base` 仓库蒸馏**
+3. **🎙 语音口述直喂 Gemini CLI + 极简零门槛体验**
+   - 卡片页内置零依赖 `16kHz 单声道 .wav` 麦克风录音，直接将音频喂给本机 **`gemini CLI`** 判分（中英技术术语零听错），自动回填口述逐字稿 `transcript` 并给出语速/停顿点评；
+   - 支持 **`Ctrl+Z` / 一键撤销提交**、**★ 重点收藏** 与 **我的记忆口诀（考前 30 分钟急救自动高亮）**、**粘贴简历 5 行描述一键生成独立项目深挖卡组**，以及设置页 **一键 Ping 连接与鉴权诊断**。
+4. **面经一键转卡 + 小林 `CS-Base` 仓库蒸馏**
    - **面经转卡**：粘贴牛客/个人复盘文本 → CLI 拆卡并自动做相似度去重，命中已有题自动给原题 **`freq + 1`**；
    - **小林 `CS-Base` 蒸馏**：在软件内一键克隆或关联本地 [`xiaolincoder/CS-Base`](https://github.com/xiaolincoder/CS-Base) 仓库，按章节蒸馏出新的得分点卡片（尊重版权，不内置第三方原文全文）。
-4. **考前 30 分钟急救 + 轻量结构化模拟面试**
+5. **考前 30 分钟急救 + 轻量结构化模拟面试**
    - **考前急救**：紧凑速览项目卡 + 高危漏答得分点，上下键极速过一遍，不污染复习间隔；
    - **模拟面试**：按配比抽题（如 `2 八股 + 1 项目 + 1 算法`），结束后生成评分卡并一键将漏点写入遗忘队列。
 
@@ -94,6 +97,7 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 | `Space` | 首次按展开「原子得分点」（防剧透），再次按展开 / 收起「完整答案」 |
 | `G` / `Ctrl + Enter` | 触发本机 `gemini` / `codex` CLI 考官判分 |
 | `Enter` | 提交当前卡片并切到下一题 |
+| `Ctrl + Z` | 撤销上一题提交（恢复原复习间隔与错题状态） |
 | `↑` / `↓` | 返回上一题复核 / 跳过当前题 |
 | `/` | 聚焦顶部全局搜索框 |
 
@@ -108,7 +112,7 @@ cd CardDrill
 npm ci
 npm run dev
 
-# 全量测试（33/33）与类型/生产构建
+# 全量测试（35/35）与类型/生产构建
 npm test
 npm run build
 
@@ -116,6 +120,6 @@ npm run build
 npm run tauri build -- --bundles nsis
 ```
 
-推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.2.0 && git push origin v0.2.0`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.3.0 && git push origin v0.3.0`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
 
 完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。

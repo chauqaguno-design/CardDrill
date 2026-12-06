@@ -5,6 +5,7 @@ export type IconName =
   | 'book-open' | 'sparkles' | 'keyboard' | 'bot' | 'check' | 'x' | 'chevron-down'
   | 'chevron-right' | 'external' | 'timer' | 'plus' | 'download' | 'brain' | 'lightbulb'
   | 'calendar' | 'link' | 'arrow-left' | 'compass' | 'play'
+  | 'star' | 'undo' | 'note' | 'stop' | 'activity'
 
 defineProps<{ name: IconName; size?: number }>()
 </script>
@@ -154,6 +155,23 @@ defineProps<{ name: IconName; size?: number }>()
     </template>
     <template v-else-if="name === 'play'">
       <polygon points="6 4 20 12 6 20 6 4" />
+    </template>
+    <template v-else-if="name === 'star'">
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+    </template>
+    <template v-else-if="name === 'undo'">
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </template>
+    <template v-else-if="name === 'note'">
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" />
+      <path d="M14 3v6h6M8 13h8M8 17h5" />
+    </template>
+    <template v-else-if="name === 'stop'">
+      <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+    </template>
+    <template v-else-if="name === 'activity'">
+      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
     </template>
   </svg>
 </template>

@@ -1,9 +1,34 @@
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+
+function resolveCliLaunch(provider: 'gemini' | 'codex', args: string[]): { command: string; args: string[]; shell: boolean } {
+  const isWin = process.platform === 'win32'
+  if (isWin) {
+    try {
+      const lines = execFileSync('where.exe', [provider], { encoding: 'utf8', windowsHide: true })
+        .split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+      for (const found of lines) {
+        if (found.toLowerCase().endsWith('.exe')) return { command: found, args, shell: false }
+        const dir = dirname(found)
+        const candidates = provider === 'gemini'
+          ? ['node_modules/@google/gemini-cli/bundle/gemini.js', 'node_modules/@google/gemini-cli/dist/index.js']
+          : ['node_modules/@openai/codex/bin/codex.js']
+        for (const rel of candidates) {
+          const js = join(dir, rel)
+          if (existsSync(js)) return { command: process.execPath, args: [js, ...args], shell: false }
+        }
+      }
+    } catch {
+      // fall through
+    }
+    return { command: `${provider}.cmd`, args, shell: true }
+  }
+  return { command: provider, args, shell: false }
+}
 
 function devCliBridgePlugin(): Plugin {
   return {
@@ -37,7 +62,7 @@ function devCliBridgePlugin(): Plugin {
           body += chunk
         })
         req.on('end', () => {
-          let payload: { provider?: 'gemini' | 'codex'; prompt?: string; timeoutMs?: number } = {}
+          let payload: { provider?: 'gemini' | 'codex'; prompt?: string; timeoutMs?: number; audioBase64?: string } = {}
           try {
             payload = JSON.parse(body || '{}')
           } catch {
@@ -53,29 +78,39 @@ function devCliBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: false, error: 'Prompt is empty' }))
             return
           }
+          if (payload.audioBase64 && provider !== 'gemini') {
+            res.statusCode = 400
+            res.end(JSON.stringify({ ok: false, error: '当前仅 Gemini CLI 支持直传语音录音，请切换为 gemini 或改用文本作答' }))
+            return
+          }
 
           const tmpDir = join(tmpdir(), `carddrill-cli-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
           mkdirSync(tmpDir, { recursive: true })
           const outFile = join(tmpDir, 'out.txt')
-          const isWin = process.platform === 'win32'
-
-          const cmd =
+          const hasAudio = Boolean(payload.audioBase64)
+          if (hasAudio && payload.audioBase64) {
+            const buf = Buffer.from(payload.audioBase64, 'base64')
+            if (buf.length > 15 * 1024 * 1024) {
+              rmSync(tmpDir, { recursive: true, force: true })
+              res.statusCode = 413
+              res.end(JSON.stringify({ ok: false, error: '录音文件超过 15 MB 上限，请缩短口述时长' }))
+              return
+            }
+            writeFileSync(join(tmpDir, 'answer.wav'), buf)
+          }
+          const geminiInline = hasAudio
+            ? 'Listen to @answer.wav as the candidate spoken answer and follow the JSON instructions on stdin only.'
+            : 'Read the task from standard input and return the requested JSON only.'
+          const rawArgs =
             provider === 'gemini'
-              ? isWin
-                ? 'gemini.cmd'
-                : 'gemini'
-              : isWin
-                ? 'codex.cmd'
-                : 'codex'
-          const args =
-            provider === 'gemini'
-              ? ['-p', prompt, '--output-format', 'json']
+              ? ['--skip-trust', '-p', geminiInline, '--output-format', 'json']
               : ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
+          const launch = resolveCliLaunch(provider, rawArgs)
 
-          const child = spawn(cmd, args, {
+          const child = spawn(launch.command, launch.args, {
             cwd: tmpDir,
             windowsHide: true,
-            shell: isWin,
+            shell: launch.shell,
           })
 
           let stdout = ''
@@ -119,17 +154,15 @@ function devCliBridgePlugin(): Plugin {
               provider === 'codex' && existsSync(outFile)
                 ? readFileSync(outFile, 'utf8')
                 : stdout
-            if (code !== 0 && !raw.trim()) {
-              finish(500, { ok: false, error: stderr.trim() || `${provider} exited with code ${code}` })
+            if (code !== 0) {
+              finish(500, { ok: false, error: stderr.trim() || raw.trim() || `${provider} exited with code ${code}` })
               return
             }
             finish(200, { ok: true, provider, raw: raw.trim(), stderr: stderr.trim() })
           })
 
-          if (provider === 'codex') {
-            child.stdin?.write(prompt, 'utf8')
-            child.stdin?.end()
-          }
+          child.stdin?.write(prompt, 'utf8')
+          child.stdin?.end()
         })
       })
     },

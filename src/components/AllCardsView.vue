@@ -27,6 +27,7 @@ const d = useDrill()
       <label>搜索 <input v-model="d.query" placeholder="题目、关键词、ID" /></label>
       <label>状态 <select v-model="d.mastery"><option value="">全部</option><option v-for="(label, status) in statusLabels" :key="status" :value="status">{{ label }}</option></select></label>
       <label class="check-label"><input type="checkbox" v-model="d.highFreqOnly" /> 仅高频</label>
+      <label class="check-label"><input type="checkbox" v-model="d.starredOnly" /> 仅收藏</label>
       <button @click="d.clearFilters(false)">重置筛选</button>
     </div>
 

@@ -974,15 +974,102 @@ button.primary:hover { background: var(--primary-hover); border-color: var(--pri
   bottom: 1.5em;
   right: 1.5em;
   z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75em;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--strong);
   box-shadow: var(--shadow);
-  padding: 0.75em 1.15em;
+  padding: 0.72em 1.05em;
   border-radius: 10px;
   font-weight: 550;
   font-size: 0.9em;
   max-width: 85vw;
+}
+.toast-undo-btn {
+  padding: 0.24em 0.62em;
+  font-size: 0.86em;
+  font-weight: 620;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary-line);
+}
+
+/* First-time Onboarding Strip */
+.onboarding-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75em;
+  flex-wrap: wrap;
+  margin-bottom: 0.95em;
+  padding: 0.62em 0.92em;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-line);
+  font-size: 0.84em;
+  color: var(--text);
+}
+.onboarding-text b { color: var(--primary); }
+
+/* Star & Personal Mnemonic Note */
+.star-btn.selected { color: var(--fuzzy) !important; background: var(--fuzzy-soft) !important; border-color: var(--fuzzy-line) !important; }
+.personal-note-box {
+  margin-top: 0.8em;
+  padding: 0.72em 0.92em;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 0.45em;
+}
+.note-label { display: inline-flex; align-items: center; gap: 0.4em; font-size: 0.82em; font-weight: 620; color: var(--muted); }
+.cram-note {
+  margin: 0.35em 0 0.55em;
+  padding: 0.45em 0.75em;
+  border-radius: 7px;
+  background: var(--fuzzy-soft);
+  border-left: 3px solid var(--fuzzy);
+  font-size: 0.88em;
+  color: var(--strong);
+}
+
+/* Voice Recording Bar */
+.voice-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65em;
+  padding: 0.65em 0.85em;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.voice-rec-btn { font-weight: 600; font-size: 0.88em; }
+.voice-rec-btn.recording {
+  background: var(--wrong);
+  border-color: var(--wrong);
+  color: #ffffff;
+}
+.voice-meter { display: inline-flex; align-items: center; gap: 0.5em; flex: 1; min-width: 11em; }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wrong); box-shadow: 0 0 0 4px var(--wrong-soft); }
+.meter-track { flex: 1; height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; max-width: 140px; }
+.meter-fill { height: 100%; background: var(--wrong); transition: width 80ms linear; }
+.voice-ready { display: flex; align-items: center; gap: 0.55em; flex-wrap: wrap; flex: 1; }
+.voice-audio { height: 30px; max-width: 240px; }
+
+/* Resume-to-Project Box */
+.resume-gen-box {
+  width: 100%;
+  padding: 0.9em 1em;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--primary-line);
+  display: grid;
+  gap: 0.65em;
+  justify-items: start;
 }
 
 @media (max-width: 1350px) {

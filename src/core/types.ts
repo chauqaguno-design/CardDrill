@@ -136,6 +136,9 @@ export interface CardProgress {
   rubricMissCounts: number[]
   history: ReviewHistoryEntry[]
   lcMeta?: LeetCodeProgressMeta
+  /** Personal focus star & custom mnemonic note */
+  starred?: boolean
+  note?: string
 }
 
 export interface AppSettings {
@@ -147,6 +150,7 @@ export interface AppSettings {
   deckDir?: string
   xiaolinDir?: string
   dailyQuotas?: DailyPlanQuotas
+  onboardingDismissed?: boolean
 }
 
 export interface ProgressStore {
@@ -199,6 +203,10 @@ export interface CliFollowUp {
 export interface CliJudgeResult {
   rubricResults: CliJudgeRubricItem[]
   feedback: string
+  /** Optional spoken transcript restored from audio answer */
+  transcript?: string
+  /** Optional speaking pace / clarity / pause feedback for voice answers */
+  deliveryFeedback?: string
   followUp?: CliFollowUp
   lcDiagnosis?: {
     timeComplexity?: string
@@ -254,7 +262,8 @@ export interface PlatformBridge {
   runCliPrompt(
     provider: CliProvider,
     prompt: string,
-    timeoutMs?: number
+    timeoutMs?: number,
+    options?: { audioBase64?: string }
   ): Promise<{ ok: boolean; raw: string; error?: string }>
   openExternalUrl(url: string): Promise<void>
 }

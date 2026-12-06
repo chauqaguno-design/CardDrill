@@ -42,9 +42,12 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     <article v-for="(card, i) in d.cramCards" :id="'cram-' + i" :key="card.id" :class="['panel', 'cram-card', { active: selected === i }]" @click="selected = i">
       <div class="tag-row">
         <span :class="['pill', 'pillar-' + card.pillar]">{{ pillarLabels[card.pillar] }}</span>
-        <span class="muted">{{ card.category }} · {{ card.id }}</span>
+        <span class="pill chapter-pill">{{ card.category }}</span>
+        <span v-if="d.store.cards[card.id]?.starred" class="pill hot">★ 重点收藏</span>
+        <span class="muted">{{ card.id }}</span>
       </div>
       <h2>{{ i + 1 }}. {{ card.title }}</h2>
+      <p v-if="d.store.cards[card.id]?.note" class="cram-note"><b>我的口诀：</b>{{ d.store.cards[card.id]?.note }}</p>
       <ol>
         <li v-for="(p, j) in card.rubric" :key="j" :class="{ 'text-wrong': recentMiss(card, j), 'text-fuzzy': !recentMiss(card, j) && (d.progressFor(card).rubricMissCounts[j] ?? 0) >= 2 }">
           <span v-html="renderSafeInline(p)" />

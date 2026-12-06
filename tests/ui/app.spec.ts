@@ -213,4 +213,45 @@ describe('CardDrill 工作台',()=>{
     await nextTick()
     expect(w.get('.question-title').text()).toContain('Kafka 为什么吞吐高')
   })
+  it('supports Ctrl+Z undo after submit, starring with personal mnemonic note in cram, and CLI Ping diagnosis',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:url.includes('/status'),json:async()=>url.includes('/status')
+      ? {gemini:true,codex:false,mode:'web-dev'}
+      : {ok:false,error:'Please set an Auth method (code: 41)'}})))
+    const w=await mountApp()
+    expect(w.find('[data-testid="onboarding-bar"]').exists()).toBe(true)
+    const firstTitle=w.get('.question-title').text()
+    const firstId=w.get('.queue-card.active .queue-meta > span:first-child').text()
+
+    // Star card + add personal mnemonic note
+    await w.get('[data-testid="star-card-btn"]').trigger('click')
+    await w.get('[data-testid="toggle-note-btn"]').trigger('click')
+    await w.get('[data-testid="personal-note-input"]').setValue('口诀：先算hash找桶，再equals比对')
+    await w.get('[data-testid="personal-note-input"]').trigger('blur')
+    await flushPromises()
+
+    // Submit then undo via toast button
+    await w.get('[data-testid="reveal-rubric"]').trigger('click')
+    await w.get('[data-testid="submit-review"]').trigger('click')
+    await flushPromises();await nextTick()
+    expect(w.get('.queue-progress').text()).toContain('已完成 1')
+    expect(w.find('[data-testid="undo-submit-btn"]').exists()).toBe(true)
+    await w.get('[data-testid="undo-submit-btn"]').trigger('click')
+    await flushPromises();await nextTick()
+    expect(w.get('.question-title').text()).toBe(firstTitle)
+    expect(w.get('.queue-progress').text()).toContain('已完成 0')
+    expect((await getPlatformBridge().loadProgress()).cards[firstId]?.history ?? []).toHaveLength(0)
+
+    // Starred card & mnemonic note show up in Cram Mode
+    await w.get('[data-view="cram"]').trigger('click')
+    await nextTick()
+    expect(w.text()).toContain('★ 重点收藏')
+    expect(w.text()).toContain('口诀：先算hash找桶，再equals比对')
+
+    // CLI Ping surfaces friendly auth instructions
+    await w.get('.settings-btn').trigger('click')
+    await nextTick()
+    ;(document.body.querySelector('[data-testid="ping-cli-btn"]') as HTMLButtonElement).click()
+    await flushPromises();await nextTick()
+    expect(document.body.querySelector('[data-testid="ping-cli-result"]')?.textContent).toContain('Google 账号登录')
+  })
 })

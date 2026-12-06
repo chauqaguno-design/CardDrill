@@ -1,5 +1,5 @@
 import { describe,it,expect,beforeEach } from 'vitest'
-import { searchCards,findSimilarCard,computeDeckStats,applyReviewOutcome,parseJudgeResponse,parseDistillResponse,parseDiagnoseResponse,renderSafeMarkdown,buildJudgePrompt } from '../../src/core'
+import { searchCards,findSimilarCard,computeDeckStats,applyReviewOutcome,parseJudgeResponse,parseDistillResponse,parseDiagnoseResponse,renderSafeMarkdown,buildJudgePrompt,buildProjectFromResumePrompt,encodeMonoWav,uint8ToBase64,formatCliError } from '../../src/core'
 import type { Card } from '../../src/core'
 import { WebBridge,createDefaultProgressStore,exportBackupJson,importBackupJson } from '../../src/bridge'
 const c:Card={id:'java-19',title:'ConcurrentHashMap 如何实现并发安全？',pillar:'bagu',section:'八股',category:'Java',chain:'ConcurrentHashMap',freq:3,tags:['CAS'],rubric:['空桶 CAS','锁桶头'],answer:'volatile 可见性',sourcePath:'cards/java.md',orderInFile:0}
@@ -58,6 +58,28 @@ describe('Search, statistics and CLI protocol',()=>{
     expect(rich).toContain('<code>O(1)</code>')
     expect(rich).toContain('<blockquote class="callout tip">')
     expect(rich).not.toContain('<script>')
+  })
+  it('encodes 16kHz mono WAV for Gemini CLI voice judge, parses transcript, and formats auth errors',()=>{
+    const samples=new Float32Array(4800) // 0.1s at 48kHz -> 1600 samples at 16kHz
+    for(let i=0;i<samples.length;i++) samples[i]=Math.sin(i/10)*0.5
+    const wav=encodeMonoWav(samples,48000,16000)
+    expect(String.fromCharCode(...wav.slice(0,4))).toBe('RIFF')
+    expect(String.fromCharCode(...wav.slice(8,12))).toBe('WAVE')
+    expect(wav.length).toBe(44 + 1600*2)
+    expect(uint8ToBase64(wav).startsWith('UklGR')).toBe(true)
+
+    const voicePrompt=buildJudgePrompt('考官',c,'（见语音）',{audioAttached:true})
+    expect(voicePrompt).toContain('@answer.wav')
+    const parsed=parseJudgeResponse(JSON.stringify({
+      transcript:'空桶用 CAS，冲突时锁桶头节点',
+      delivery_feedback:'整体清晰，提到扩容时稍有停顿',
+      rubric_results:[{index:0,status:'hit',reason:'准确'},{index:1,status:'hit',reason:'准确'}],
+      feedback:'回答不错'
+    }),2)
+    expect(parsed.transcript).toContain('CAS')
+    expect(parsed.deliveryFeedback).toContain('停顿')
+    expect(formatCliError('Please set an Auth method (code: 41)','gemini')).toContain('Google 账号登录')
+    expect(buildProjectFromResumePrompt('项目考官','OrderWeave','订单系统','负责高并发秒杀')).toContain('OrderWeave')
   })
 })
 describe('Browser persistence / backup',()=>{

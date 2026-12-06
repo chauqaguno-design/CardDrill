@@ -17,9 +17,15 @@ const d = useCardDrill()
 provide(cardDrillKey, d)
 const reviewing = computed(() => ['review', 'queue', 'wrong'].includes(d.view))
 function key(e: KeyboardEvent) {
-  if (e.key === '/' && !d.modal && !(e.target as HTMLElement)?.matches?.('input,textarea,select,[contenteditable="true"]')) {
+  const inInput = Boolean((e.target as HTMLElement)?.matches?.('input,textarea,select,[contenteditable="true"]'))
+  if (e.key === '/' && !d.modal && !inInput) {
     e.preventDefault()
     document.getElementById('global-search')?.focus()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !d.modal && !inInput && d.lastUndo) {
+    e.preventDefault()
+    d.undoLastSubmit()
   }
 }
 onMounted(() => { void d.boot(); window.addEventListener('keydown', key) })
@@ -47,6 +53,11 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       </template>
     </div>
     <ToolboxModal />
-    <div v-if="d.toast" class="toast" role="status">{{ d.toast }}</div>
+    <div v-if="d.toast" class="toast" role="status">
+      <span>{{ d.toast }}</span>
+      <button v-if="d.toastCanUndo && d.lastUndo" class="toast-undo-btn" data-testid="undo-submit-btn" @click="d.undoLastSubmit()">
+        <Icon name="undo" :size="13" /> 撤销 (Ctrl+Z)
+      </button>
+    </div>
   </div>
 </template>

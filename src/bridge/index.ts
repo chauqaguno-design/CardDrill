@@ -82,10 +82,10 @@ export class WebBridge implements PlatformBridge {
     if(import.meta.env.DEV) try { const res = await fetch('/__dev_cli/status'); if(res.ok) {const x=await res.json();if(typeof x.gemini==='boolean'&&typeof x.codex==='boolean')return {...x,mode:'web-dev'} } } catch {}
     return {gemini:false,codex:false,mode:'web-static'}
   }
-  async runCliPrompt(provider: CliProvider,prompt: string,timeoutMs=30000) {
+  async runCliPrompt(provider: CliProvider,prompt: string,timeoutMs=30000,options?:{audioBase64?:string}) {
     if(!import.meta.env.DEV) return {ok:false,raw:'',error:'静态网页无法调用本地 CLI'}
     try {
-      const res = await fetch('/__dev_cli/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,prompt,timeoutMs}),signal:AbortSignal.timeout(timeoutMs+5000)})
+      const res = await fetch('/__dev_cli/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,prompt,timeoutMs,audioBase64:options?.audioBase64}),signal:AbortSignal.timeout(timeoutMs+5000)})
       const result=await res.json();return {ok:res.ok && result.ok===true,raw:typeof result.raw==='string'?result.raw:'',error:result.error}
     } catch (e) { return {ok:false,raw:'',error:String(e)} }
   }
@@ -104,7 +104,7 @@ export class TauriBridge implements PlatformBridge {
   saveMarkdownFile(relativePath: string,content:string) { return invoke<void>('save_markdown_file',{relativePath:safePath(relativePath),content}) }
   saveSkill(skillId:SkillId,content:string) { return invoke<void>('save_skill',{skillId,content}) }
   checkCliStatus() { return invoke<CliAvailability>('check_cli_status') }
-  runCliPrompt(provider:CliProvider,prompt:string,timeoutMs=30000) { return invoke<{ok:boolean;raw:string;error?:string}>('run_cli_prompt',{provider,prompt,timeoutMs}) }
+  runCliPrompt(provider:CliProvider,prompt:string,timeoutMs=30000,options?:{audioBase64?:string}) { return invoke<{ok:boolean;raw:string;error?:string}>('run_cli_prompt',{provider,prompt,timeoutMs,audioBase64:options?.audioBase64 ?? null}) }
   openExternalUrl(url:string) { return invoke<void>('open_external_url',{url:safeUrl(url)}) }
 }
 export function getPlatformBridge(): PlatformBridge {

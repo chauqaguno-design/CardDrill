@@ -1,6 +1,6 @@
 {
   "name": "carddrill",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "CardDrill (简卡) — 轻量级本地个人面试刷题桌面端（八股基础 · LeetCode 算法 · 项目深挖 + Gemini/Codex CLI）",

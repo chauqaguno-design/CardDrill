@@ -291,16 +291,59 @@ fn check_cli_status() -> Value {
 }
 struct TempDir(PathBuf);
 impl Drop for TempDir { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
-fn run_cli(provider: &str, prompt: &str, timeout_ms: u64) -> Result<String> {
+fn decode_base64(input: &str) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return Err("音频 Base64 编码无效".into()),
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&str>) -> Result<String> {
     if !["gemini","codex"].contains(&provider) || prompt.trim().is_empty() { return Err("无效 CLI 请求".into()); }
+    if audio_base64.is_some() && provider != "gemini" {
+        return Err("当前仅 Gemini CLI 支持直传语音录音，请切换为 gemini 或改用文本作答".into());
+    }
     let path = std::env::temp_dir().join(format!("carddrill-{}", unique()));
     fs::create_dir(&path).map_err(err)?;
     let dir = TempDir(path);
     let input = dir.0.join("input.txt"); let stdout = dir.0.join("stdout.txt"); let stderr = dir.0.join("stderr.txt"); let out = dir.0.join("result.txt");
     fs::write(&input, prompt.as_bytes()).map_err(err)?;
+    let has_audio = if let Some(b64) = audio_base64 {
+        let wav = decode_base64(b64)?;
+        if wav.is_empty() { return Err("录音数据为空".into()); }
+        if wav.len() > 15 * 1024 * 1024 { return Err("录音文件超过 15 MB 上限，请缩短口述时长".into()); }
+        fs::write(dir.0.join("answer.wav"), &wav).map_err(err)?;
+        true
+    } else {
+        false
+    };
     let mut cmd = cli_command(provider)?;
-    if provider == "gemini" { cmd.args(["-p","Read the task from standard input and return the requested JSON only.","--output-format","json"]); }
-    else { cmd.args(["exec","--sandbox","read-only","--skip-git-repo-check","-o"]).arg(&out).arg("-"); }
+    if provider == "gemini" {
+        let instruction = if has_audio {
+            "Listen to @answer.wav as the candidate spoken answer and follow the task from standard input. Return the requested JSON only."
+        } else {
+            "Read the task from standard input and return the requested JSON only."
+        };
+        cmd.args(["--skip-trust", "-p", instruction, "--output-format", "json"]);
+    } else {
+        cmd.args(["exec","--sandbox","read-only","--skip-git-repo-check","-o"]).arg(&out).arg("-");
+    }
     let mut child = cmd.current_dir(&dir.0).stdin(fs::File::open(input).map_err(err)?).stdout(Stdio::from(fs::File::create(&stdout).map_err(err)?)).stderr(Stdio::from(fs::File::create(&stderr).map_err(err)?)).spawn().map_err(err)?;
     let start = Instant::now();
     let status = loop {
@@ -312,14 +355,19 @@ fn run_cli(provider: &str, prompt: &str, timeout_ms: u64) -> Result<String> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    if !status.success() { return Err(format!("CLI 执行失败：{}",fs::read_to_string(stderr).unwrap_or_default())); }
+    if !status.success() {
+        let se = fs::read_to_string(&stderr).unwrap_or_default();
+        let so = fs::read_to_string(&stdout).unwrap_or_default();
+        let detail = if !se.trim().is_empty() { se } else { so };
+        return Err(format!("CLI 执行失败：{}", detail.trim()));
+    }
     let raw = fs::read_to_string(if provider == "codex" && out.exists() { out } else { stdout }).map_err(err)?;
     if raw.trim().is_empty() { return Err("CLI 返回为空".into()); }
     Ok(raw)
 }
 #[tauri::command]
-async fn run_cli_prompt(provider: String, prompt: String, timeout_ms: Option<u64>) -> Value {
-    match tauri::async_runtime::spawn_blocking(move || run_cli(&provider,&prompt,timeout_ms.unwrap_or(30000))).await {
+async fn run_cli_prompt(provider: String, prompt: String, timeout_ms: Option<u64>, audio_base64: Option<String>) -> Value {
+    match tauri::async_runtime::spawn_blocking(move || run_cli(&provider,&prompt,timeout_ms.unwrap_or(30000),audio_base64.as_deref())).await {
         Ok(Ok(raw)) => json!({"ok":true,"raw":raw}),
         Ok(Err(error)) => json!({"ok":false,"raw":"","error":error}),
         Err(e) => json!({"ok":false,"raw":"","error":e.to_string()})

@@ -1,11 +1,12 @@
 import { computed, inject, reactive, ref, watch, type InjectionKey } from 'vue'
 import {
-  type Card, type CardPillar, type MasteryStatus, type RubricMark, type RoundPreset,
+  type Card, type CardPillar, type CardProgress, type MasteryStatus, type RubricMark, type RoundPreset,
   type ProgressStore, type DeckSnapshot, type CliAvailability, type CliJudgeResult, type DistilledCardDraft,
   type ForgettingDiagnosis, type SkillId, type ThemeId, type LeetCodeAcMode, type StuckTag,
-  type DailyPlan, type DailyPlanQuotas,
+  type DailyPlan, type DailyPlanQuotas, type RecordedWav,
   parseDeckFiles, createInitialProgress, previewReviewOutcome, applyReviewOutcome, buildReviewRound,
   searchCards, buildJudgePrompt, parseJudgeResponse, buildDistillPrompt, buildMianjingPrompt,
+  buildProjectFromResumePrompt, formatCliError,
   parseDistillResponse, buildDiagnosePrompt, parseDiagnoseResponse, buildDailyPlanPrompt, parseDailyPlanResponse,
   computeDeckStats, findSimilarCard, appendCardToMarkdown, bumpCardFreqInMarkdown, serializeCardToMarkdown,
   buildCramCards, buildMockInterviewRound, computeWeightedScore,
@@ -30,6 +31,18 @@ interface JumpFrame {
   chain: string
 }
 
+interface UndoSnapshot {
+  cardId: string
+  cardTitle: string
+  prevProgress?: CardProgress
+  day: string
+  prevDayCount?: number
+  prevIndex: number
+  prevCompleted: string[]
+  prevRoundCards: Card[]
+  prevView: View
+}
+
 export function useCardDrill() {
   const bridge = getPlatformBridge()
   const snapshot = ref<DeckSnapshot | null>(null)
@@ -41,6 +54,7 @@ export function useCardDrill() {
   const query = ref('')
   const mastery = ref<MasteryStatus | ''>('')
   const highFreqOnly = ref(false)
+  const starredOnly = ref(false)
   // Default focus on 八股基础 so 八股 / LeetCode / 项目 never mix by accident
   const pillar = ref<CardPillar | ''>('bagu')
   const category = ref('')
@@ -51,9 +65,11 @@ export function useCardDrill() {
   const completedInRound = ref<string[]>([])
   const activePlanBlockId = ref<string | null>(null)
   const jumpStack = ref<JumpFrame[]>([])
+  const lastUndo = ref<UndoSnapshot | null>(null)
   const marks = ref<RubricMark[]>([])
   const answer = ref('')
   const code = ref('')
+  const recordedAudio = ref<RecordedWav | null>(null)
   const aiMode = ref(false)
   const showRubric = ref(false)
   const showAnswer = ref(false)
@@ -67,6 +83,7 @@ export function useCardDrill() {
   const modal = ref<ToolboxTab | null>(null)
   const editing = ref<Card | null>(null)
   const toast = ref('')
+  const toastCanUndo = ref(false)
   let toastTimeout: ReturnType<typeof setTimeout>
   let saveTail = Promise.resolve()
   const diagnosis = ref<ForgettingDiagnosis | null>(null)
@@ -74,6 +91,8 @@ export function useCardDrill() {
   const diagnosisError = ref('')
   const adaptingPlan = ref(false)
   const planError = ref('')
+  const pingBusy = ref(false)
+  const pingResult = ref<{ ok: boolean; message: string } | null>(null)
   const mockResults = ref<{ card: Card; marks: RubricMark[]; lcAc: LeetCodeAcMode; lcMinutes?: number; stuckTags: StuckTag[]; score: ReturnType<typeof computeWeightedScore>; followUpAnswer?: string }[]>([])
   const followUpAnswer = ref('')
   const mockActive = ref(false)
@@ -81,10 +100,11 @@ export function useCardDrill() {
   const mockSaved = ref(false)
   const mockStartedAt = ref(0)
 
-  function notify(message: string) {
+  function notify(message: string, opts?: { undoable?: boolean; durationMs?: number }) {
     toast.value = message
+    toastCanUndo.value = Boolean(opts?.undoable)
     clearTimeout(toastTimeout)
-    toastTimeout = setTimeout(() => toast.value = '', 4000)
+    toastTimeout = setTimeout(() => { toast.value = ''; toastCanUndo.value = false }, opts?.durationMs ?? (opts?.undoable ? 8000 : 4000))
   }
   function persist() {
     store.value.updatedAt = new Date().toISOString()
@@ -96,18 +116,27 @@ export function useCardDrill() {
   const stageFor = (card: Card) => getLearningStage(store.value.cards[card.id])
   const stats = computed(() => computeDeckStats(cards.value, store.value.cards, store.value.dailyActivity, localDay()))
 
+  const showOnboarding = computed(() =>
+    !store.value.settings.onboardingDismissed &&
+    Object.values(store.value.cards).every(c => !c.history.length)
+  )
+  function dismissOnboarding() {
+    store.value.settings.onboardingDismissed = true
+    void persist()
+  }
+
   function countCards(list: Card[]) {
-    const c = { total: list.length, wrong: 0, fuzzy: 0, mastered: 0, unseen: 0, due: 0, wrongBook: 0 }
+    const c = { total: list.length, wrong: 0, fuzzy: 0, mastered: 0, unseen: 0, due: 0, wrongBook: 0, starred: 0 }
     for (const card of list) {
       const p = progressFor(card)
       c[p.status]++
       if (!p.dueAt || p.dueAt <= localDay()) c.due++
       if (p.inWrongBook) c.wrongBook++
+      if (p.starred) c.starred++
     }
     return c
   }
 
-  // Scope pool: strictly isolated by active pillar -> category (chapter/project/algo group) -> chain
   const scopedCards = computed(() => cards.value.filter(card =>
     (!pillar.value || card.pillar === pillar.value) &&
     (!category.value || card.category === category.value) &&
@@ -144,7 +173,8 @@ export function useCardDrill() {
 
   const filteredCards = computed(() => searchCards(scopedCards.value, query.value).filter(card =>
     (!mastery.value || progressFor(card).status === mastery.value) &&
-    (!highFreqOnly.value || card.freq >= 2)
+    (!highFreqOnly.value || card.freq >= 2) &&
+    (!starredOnly.value || Boolean(store.value.cards[card.id]?.starred))
   ))
 
   const currentCard = computed(() => roundCards.value[currentIndex.value])
@@ -191,7 +221,8 @@ export function useCardDrill() {
   const preview = computed(() => currentCard.value ? previewReviewOutcome(currentCard.value, progressFor(currentCard.value), marks.value, localDay(), outcomeInput.value) : null)
   const cramCards = computed(() => {
     const selected = buildCramCards(cards.value, store.value.cards, localDay())
-    return [...selected, ...cards.value.filter(c => !selected.some(s => s.id === c.id) && progressFor(c).rubricMissCounts.some(n => n >= 2))]
+    const extras = cards.value.filter(c => !selected.some(s => s.id === c.id) && (Boolean(store.value.cards[c.id]?.starred) || progressFor(c).rubricMissCounts.some(n => n >= 2)))
+    return [...selected, ...extras]
   })
 
   function ensureTodayPlan(save = false) {
@@ -260,7 +291,6 @@ export function useCardDrill() {
       const provider = store.value.settings.cliProvider
       const raw = await runPrompt(buildDailyPlanPrompt(snapshot.value?.skills['plan-daily'] ?? '', context))
       const adapted = parseDailyPlanResponse(raw)
-      // Ensure focusCategory matches a real chapter name if provided
       const validFocus = adapted.focusCategory && baguChapters.value.includes(adapted.focusCategory) ? adapted.focusCategory : dailyQuotas.value.focusCategory
       const validIds = new Set(cards.value.map(c => c.id))
       adapted.focusCategory = validFocus
@@ -276,11 +306,38 @@ export function useCardDrill() {
     }
   }
 
+  function clearRecordedAudio() {
+    if (recordedAudio.value?.blobUrl) {
+      try { URL.revokeObjectURL(recordedAudio.value.blobUrl) } catch {}
+    }
+    recordedAudio.value = null
+  }
+  function setRecordedAudio(wav: RecordedWav | null) {
+    clearRecordedAudio()
+    recordedAudio.value = wav
+  }
+
+  function toggleStar(card: Card) {
+    const existing = store.value.cards[card.id] ?? createInitialProgress(card)
+    const nextStar = !existing.starred
+    store.value.cards[card.id] = { ...existing, starred: nextStar }
+    void persist()
+    notify(nextStar ? '已收藏到重点星标 ★' : '已取消星标')
+  }
+
+  function setCardNote(card: Card, text: string) {
+    const existing = store.value.cards[card.id] ?? createInitialProgress(card)
+    const cleaned = text.trim()
+    store.value.cards[card.id] = { ...existing, note: cleaned || undefined }
+    void persist()
+  }
+
   function clearFilters(resetScope = false) {
-    query.value = ''; mastery.value = ''; highFreqOnly.value = false
+    query.value = ''; mastery.value = ''; highFreqOnly.value = false; starredOnly.value = false
     if (resetScope) { pillar.value = ''; category.value = ''; chain.value = '' }
   }
   function resetDraft() {
+    clearRecordedAudio()
     marks.value = currentCard.value?.rubric.map(() => 'missed') ?? []
     answer.value = ''; code.value = ''; followUpAnswer.value = ''; showRubric.value = false; showAnswer.value = false
     lcAc.value = 'independent'; lcMinutes.value = undefined; lcTags.value = []
@@ -330,7 +387,6 @@ export function useCardDrill() {
     }
   }
 
-  /** Clicking any Pillar / Chapter / Project / Chain directly starts studying that isolated scope! */
   function selectGroup(p: CardPillar | '', c = '', ch = '', mode: 'review' | 'all' = 'review') {
     if (mockActive.value) finishMock()
     jumpStack.value = []
@@ -362,7 +418,6 @@ export function useCardDrill() {
     view.value = 'review'; startRound('custom', [card])
   }
 
-  /** Jump from current card to a prerequisite or cross-domain related card while keeping a return stack! */
   function jumpToCard(target: Card) {
     if (currentCard.value && currentCard.value.id !== target.id) {
       jumpStack.value = [...jumpStack.value, {
@@ -432,16 +487,46 @@ export function useCardDrill() {
       const score = computeWeightedScore(marks.value, progressFor(card).rubricMissCounts, { pillar: card.pillar, difficulty: card.difficulty, lcAc: lcAc.value, lcMinutes: lcMinutes.value })
       mockResults.value = [...mockResults.value.filter(x => x.card.id !== card.id), { card, marks: [...marks.value], lcAc: lcAc.value, lcMinutes: lcMinutes.value, stuckTags: [...lcTags.value], score, followUpAnswer: followUpAnswer.value }]
     } else {
-      store.value.cards[card.id] = applyReviewOutcome(card, progressFor(card), marks.value, new Date().toISOString(), outcomeInput.value)
       const today = localDay()
+      const existingRaw = store.value.cards[card.id]
+      lastUndo.value = {
+        cardId: card.id,
+        cardTitle: card.title,
+        prevProgress: existingRaw ? JSON.parse(JSON.stringify(existingRaw)) : undefined,
+        day: today,
+        prevDayCount: store.value.dailyActivity[today],
+        prevIndex: currentIndex.value,
+        prevCompleted: [...completedInRound.value],
+        prevRoundCards: [...roundCards.value],
+        prevView: view.value
+      }
+      store.value.cards[card.id] = applyReviewOutcome(card, progressFor(card), marks.value, new Date().toISOString(), outcomeInput.value)
       store.value.dailyActivity[today] = (store.value.dailyActivity[today] ?? 0) + 1
       void persist()
+      notify(`已记录「${card.title.slice(0, 18)}${card.title.length > 18 ? '…' : ''}」`, { undoable: true })
     }
     if (!completedInRound.value.includes(card.id)) completedInRound.value.push(card.id)
-    // If we finished a jumped-to prereq/related card, let the user return smoothly or finish
     skip()
     if (view.value === 'mock' && currentIndex.value >= roundCards.value.length) finishMock()
   }
+
+  function undoLastSubmit() {
+    const snap = lastUndo.value
+    if (!snap) return
+    lastUndo.value = null
+    if (snap.prevProgress) store.value.cards[snap.cardId] = snap.prevProgress
+    else delete store.value.cards[snap.cardId]
+    if (snap.prevDayCount === undefined) delete store.value.dailyActivity[snap.day]
+    else store.value.dailyActivity[snap.day] = snap.prevDayCount
+    roundCards.value = snap.prevRoundCards
+    currentIndex.value = snap.prevIndex
+    completedInRound.value = snap.prevCompleted
+    view.value = snap.prevView
+    resetDraft()
+    void persist()
+    notify(`已撤销「${snap.cardTitle.slice(0, 18)}」的提交记录`)
+  }
+
   function startMock(p = 'mixed', custom?: { baguCount: number; projectCount: number; leetcodeCount: number }) {
     const options = custom ?? (p === 'mixed' ? { baguCount: 2, projectCount: 1, leetcodeCount: 1 } : { baguCount: p === 'bagu' ? 4 : 0, projectCount: p === 'project' ? 4 : 0, leetcodeCount: p === 'leetcode' ? 4 : 0 })
     const session = buildMockInterviewRound(cards.value, store.value.cards, { ...options, todayIso: localDay() })
@@ -483,26 +568,58 @@ export function useCardDrill() {
   }
   function setTheme(theme: ThemeId) { store.value.settings.theme = theme; void persist() }
   function zoom(step: number) { store.value.settings.fontScale = Math.max(85, Math.min(130, store.value.settings.fontScale + step)); void persist() }
-  async function runPrompt(prompt: string) {
+  async function runPrompt(prompt: string, opts?: { timeoutMs?: number; audioBase64?: string }) {
     const provider = store.value.settings.cliProvider
-    if (!availability.value[provider]) throw new Error(`${provider} CLI 未检测到，请在设置中安装或切换；也可以手动操作。`)
-    const r = await bridge.runCliPrompt(provider, prompt, 30000)
-    if (!r.ok) throw new Error(r.error || 'CLI 调用失败')
+    if (!availability.value[provider]) throw new Error(formatCliError('未找到可执行', provider))
+    const r = await bridge.runCliPrompt(provider, prompt, opts?.timeoutMs ?? (opts?.audioBase64 ? 60000 : 30000), opts?.audioBase64 ? { audioBase64: opts.audioBase64 } : undefined)
+    if (!r.ok) throw new Error(formatCliError(r.error || 'CLI 调用失败', provider))
     return r.raw
   }
+
+  async function testCliConnection() {
+    if (pingBusy.value) return
+    pingBusy.value = true
+    pingResult.value = null
+    const provider = store.value.settings.cliProvider
+    const started = Date.now()
+    try {
+      availability.value = await bridge.checkCliStatus()
+      if (!availability.value[provider]) {
+        pingResult.value = { ok: false, message: formatCliError('未找到可执行', provider) }
+        return
+      }
+      const res = await bridge.runCliPrompt(provider, 'Reply with strict JSON only: {"ok":true}', 20000)
+      if (!res.ok) {
+        pingResult.value = { ok: false, message: formatCliError(res.error || '', provider) }
+        return
+      }
+      const sec = ((Date.now() - started) / 1000).toFixed(1)
+      pingResult.value = { ok: true, message: `${provider} CLI 连接与鉴权正常（响应耗时 ${sec}s）` }
+    } catch (e) {
+      pingResult.value = { ok: false, message: formatCliError(String(e), provider) }
+    } finally {
+      pingBusy.value = false
+    }
+  }
+
   async function runJudge() {
     const card = currentCard.value
     if (!card || judging.value) return
     aiMode.value = true; judgeError.value = ''
-    if (!answer.value.trim() && !code.value.trim()) { judgeError.value = '请先输入作答或代码。'; return }
+    const hasAudio = Boolean(recordedAudio.value?.base64)
+    if (!answer.value.trim() && !code.value.trim() && !hasAudio) { judgeError.value = '请先输入作答、编写代码或录制语音口述。'; return }
     judging.value = true
     const provider = store.value.settings.cliProvider
     const skillId: SkillId = card.pillar === 'bagu' ? 'interviewer-bagu' : card.pillar === 'leetcode' ? 'interviewer-algo' : 'interviewer-project'
     try {
-      const raw = await runPrompt(buildJudgePrompt(snapshot.value?.skills[skillId] ?? '', card, answer.value, { code: code.value, lcAc: lcAc.value, lcMinutes: lcMinutes.value }))
+      const promptText = buildJudgePrompt(snapshot.value?.skills[skillId] ?? '', card, answer.value || (hasAudio ? '（见语音附件 @answer.wav）' : ''), {
+        code: code.value, lcAc: lcAc.value, lcMinutes: lcMinutes.value, audioAttached: hasAudio
+      })
+      const raw = await runPrompt(promptText, { audioBase64: recordedAudio.value?.base64, timeoutMs: hasAudio ? 60000 : 35000 })
       const result = parseJudgeResponse(raw, card.rubric.length)
       if (currentCard.value?.id !== card.id) return
       judge.value = result; judgedBy.value = provider
+      if (result.transcript && !answer.value.trim()) answer.value = result.transcript
       marks.value = card.rubric.map((_, i) => result.rubricResults.find(r => r.index === i)?.status ?? 'missed')
       showRubric.value = true
       if (result.lcDiagnosis?.stuckTags) lcTags.value = result.lcDiagnosis.stuckTags
@@ -538,10 +655,10 @@ export function useCardDrill() {
     await bridge.saveMarkdownFile(path, content); await refresh()
   }
 
-  /** Create a brand-new isolated project deck with YAML frontmatter + starter card */
-  async function createProjectDeck(input: { name: string; subtitle: string; chain?: string; title: string; rubric: string[]; answer: string }) {
-    const cleanName = input.name.trim()
+  async function createProjectDeckWithCards(name: string, subtitle: string, items: DistilledCardDraft[]) {
+    const cleanName = name.trim()
     if (!cleanName) throw new Error('项目名称不能为空')
+    if (!items.length) throw new Error('请至少提供 1 张项目深挖卡片')
     if (cards.value.some(c => c.pillar === 'project' && c.category.toLowerCase() === cleanName.toLowerCase())) {
       throw new Error(`项目「${cleanName}」已存在，请直接在「新建卡片」中向该项目追加卡片`)
     }
@@ -551,25 +668,42 @@ export function useCardDrill() {
     const header = [
       '---',
       `project: ${cleanName}`,
-      ...(input.subtitle.trim() ? [`subtitle: ${input.subtitle.trim()}`] : []),
+      ...(subtitle.trim() ? [`subtitle: ${subtitle.trim()}`] : []),
       '---',
       `# ${cleanName} 项目深挖`
     ].join('\n')
-    const firstCard = serializeCardToMarkdown({
-      id: `${prefix}-01`,
-      title: input.title.trim(),
+    const serialized = items.map((item, idx) => serializeCardToMarkdown({
+      ...item,
+      id: `${prefix}-${String(idx + 1).padStart(2, '0')}`,
       pillar: 'project',
       category: cleanName,
-      chain: input.chain?.trim() || '架构与取舍',
-      freq: 5,
-      tags: [cleanName],
-      rubric: input.rubric,
-      answer: input.answer.trim()
-    })
-    await bridge.saveMarkdownFile(path, `${header}\n\n${firstCard}`)
+      chain: item.chain?.trim() || '架构与取舍',
+      freq: item.freq ?? 5,
+      tags: item.tags?.length ? item.tags : [cleanName]
+    })).join('\n\n')
+    await bridge.saveMarkdownFile(path, `${header}\n\n${serialized}`)
     await refresh()
     selectGroup('project', cleanName)
-    notify(`已创建独立项目「${cleanName}」`)
+    notify(`已创建独立项目「${cleanName}」（${items.length} 张深挖卡）`)
+  }
+
+  async function createProjectDeck(input: { name: string; subtitle: string; chain?: string; title: string; rubric: string[]; answer: string }) {
+    await createProjectDeckWithCards(input.name, input.subtitle, [{
+      title: input.title.trim(),
+      pillar: 'project',
+      category: input.name.trim(),
+      chain: input.chain?.trim() || '架构与取舍',
+      freq: 5,
+      tags: [input.name.trim()],
+      rubric: input.rubric,
+      answer: input.answer.trim()
+    }])
+  }
+
+  async function generateProjectCardsFromResume(name: string, subtitle: string, resumeText: string) {
+    const skill = snapshot.value?.skills['interviewer-project'] ?? ''
+    const raw = await runPrompt(buildProjectFromResumePrompt(skill, name.trim(), subtitle.trim(), resumeText.trim()), { timeoutMs: 60000 })
+    return parseDistillResponse(raw).map(d => ({ ...d, pillar: 'project' as const, category: name.trim() }))
   }
 
   async function addFollowUp() {
@@ -607,7 +741,7 @@ export function useCardDrill() {
     catch (e) { diagnosisError.value = String(e) }
     finally { diagnosing.value = false }
   }
-  function openToolbox(tab: ToolboxTab = 'settings', card?: Card) { editing.value = card ?? null; modal.value = tab }
+  function openToolbox(tab: ToolboxTab = 'settings', card?: Card) { editing.value = card ?? null; pingResult.value = null; modal.value = tab }
   function backup() {
     if (!snapshot.value) { notify('题库尚未加载'); return }
     const url = URL.createObjectURL(new Blob([exportBackupJson(snapshot.value, store.value)], { type: 'application/json' }))
@@ -622,14 +756,16 @@ export function useCardDrill() {
   watch(query, () => { if (query.value) setFilter() })
   return reactive({
     bridge, snapshot, store, availability, cards, scopedCards, scopeLabel, pillarTotals, categoriesInPillar, baguChapters,
-    loading, view, query, mastery, highFreqOnly, pillar, category, chain, roundPreset, roundCards, currentIndex, completedInRound,
-    activePlanBlockId, jumpStack, marks, answer, code, aiMode, showRubric, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError,
-    modal, editing, toast, stats, counts, allCounts, filteredCards, currentCard, currentLinks, dailyQuotas, dailyPlan, dailyPlanSummary,
-    preview, cramCards, diagnosis, diagnosing, diagnosisError, adaptingPlan, planError,
+    loading, view, query, mastery, highFreqOnly, starredOnly, pillar, category, chain, roundPreset, roundCards, currentIndex, completedInRound,
+    activePlanBlockId, jumpStack, lastUndo, marks, answer, code, recordedAudio, aiMode, showRubric, showAnswer, lcAc, lcMinutes, lcTags, judge, judging, judgeError,
+    modal, editing, toast, toastCanUndo, stats, counts, allCounts, filteredCards, currentCard, currentLinks, dailyQuotas, dailyPlan, dailyPlanSummary,
+    showOnboarding, preview, cramCards, diagnosis, diagnosing, diagnosisError, adaptingPlan, planError, pingBusy, pingResult,
     mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
-    notify, persist, progressFor, stageFor, boot, refresh, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
-    practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, setTheme, zoom, runJudge, addFollowUp, distill,
-    matchDraft, applyDrafts, saveDraft, createProjectDeck, runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock,
+    notify, persist, progressFor, stageFor, dismissOnboarding, boot, refresh, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
+    practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, undoLastSubmit, setTheme, zoom,
+    setRecordedAudio, clearRecordedAudio, toggleStar, setCardNote, testCliConnection, runJudge, addFollowUp, distill,
+    matchDraft, applyDrafts, saveDraft, createProjectDeck, createProjectDeckWithCards, generateProjectCardsFromResume,
+    runDiagnosis, openToolbox, backup, restore, startMock, finishMock, saveMock,
     updateDailyQuotas, refreshDailyPlan, startPlanBlock, adaptDailyPlanWithAi
   })
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { renderSafeInline, renderSafeMarkdown } from '../core'
+import { renderSafeInline, renderSafeMarkdown, startMicWavRecording, type VoiceRecorderSession } from '../core'
 import { useDrill } from '../composables/useCardDrill'
 import { formatTime, pillarLabels, stageLabels, statusLabels, stuckTags } from '../composables/uiLabels'
 import Icon from './Icon.vue'
@@ -11,6 +11,18 @@ const links = computed(() => d.currentLinks)
 const unmetPrereqs = computed(() => links.value.prereqs.filter(p => p.unmet))
 const hasLinks = computed(() => links.value.prereqs.length > 0 || links.value.related.length > 0 || links.value.dependents.length > 0)
 const rawScore = computed(() => d.marks.reduce((sum, m) => sum + (m === 'hit' ? 1 : m === 'fuzzy' ? 0.5 : 0), 0))
+const isStarred = computed(() => card.value ? Boolean(d.store.cards[card.value.id]?.starred) : false)
+const noteDraft = ref('')
+const noteOpen = ref(false)
+
+// Voice recording state (16kHz mono .wav directly accepted by gemini CLI)
+const recording = ref(false)
+const recordSec = ref(0)
+const audioLevel = ref(0)
+const recordError = ref('')
+let micSession: VoiceRecorderSession | null = null
+let recTicker: ReturnType<typeof setInterval> | undefined
+
 const target = ref(20)
 const remaining = ref(1200)
 const running = ref(false)
@@ -18,7 +30,57 @@ let ticker: ReturnType<typeof setInterval>
 const answerHtml = computed(() => renderSafeMarkdown(card.value?.answer ?? ''))
 function resetTimer(minutes = target.value) { running.value = false; target.value = minutes; remaining.value = minutes * 60; d.lcMinutes = undefined }
 function toggleTimer() { running.value = !running.value; if (running.value && d.lcMinutes === undefined) d.lcMinutes = 0 }
-watch(() => card.value?.id, () => resetTimer(card.value?.difficulty === 'Easy' ? 15 : card.value?.difficulty === 'Hard' ? 30 : 20), { immediate: true })
+
+function cancelRecording() {
+  if (recTicker) { clearInterval(recTicker); recTicker = undefined }
+  micSession?.cancel(); micSession = null
+  recording.value = false; recordSec.value = 0; audioLevel.value = 0
+}
+
+async function toggleRecording() {
+  recordError.value = ''
+  if (recording.value && micSession) {
+    if (recTicker) { clearInterval(recTicker); recTicker = undefined }
+    recording.value = false
+    try {
+      const wav = await micSession.stop()
+      micSession = null
+      audioLevel.value = 0
+      d.setRecordedAudio(wav)
+    } catch (e) {
+      micSession = null
+      recordError.value = String(e)
+    }
+    return
+  }
+  try {
+    d.clearRecordedAudio()
+    micSession = await startMicWavRecording(lvl => { audioLevel.value = lvl })
+    recording.value = true
+    recordSec.value = 0
+    recTicker = setInterval(() => {
+      recordSec.value++
+      if (recordSec.value >= 180) void toggleRecording() // auto-stop at 3 min (~5.7 MB WAV)
+    }, 1000)
+  } catch (e) {
+    recordError.value = String(e)
+    cancelRecording()
+  }
+}
+
+function saveNote() {
+  if (!card.value) return
+  d.setCardNote(card.value, noteDraft.value)
+}
+
+watch(() => card.value?.id, () => {
+  cancelRecording()
+  recordError.value = ''
+  resetTimer(card.value?.difficulty === 'Easy' ? 15 : card.value?.difficulty === 'Hard' ? 30 : 20)
+  const existingNote = card.value ? (d.store.cards[card.value.id]?.note ?? '') : ''
+  noteDraft.value = existingNote
+  noteOpen.value = Boolean(existingNote)
+}, { immediate: true })
 
 function handleKey(e: KeyboardEvent) {
   if (d.modal || !card.value || !['review', 'queue', 'wrong', 'mock'].includes(d.view)) return
@@ -45,13 +107,24 @@ onMounted(() => {
     d.lcMinutes = (target.value * 60 - remaining.value) / 60
   }, 1000)
 })
-onUnmounted(() => { window.removeEventListener('keydown', handleKey); clearInterval(ticker) })
+onUnmounted(() => { window.removeEventListener('keydown', handleKey); clearInterval(ticker); cancelRecording() })
 function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes(tag) ? d.lcTags.filter(t => t !== tag) : [...d.lcTags, tag] }
 </script>
 
 <template>
   <section class="review-stage">
     <div v-if="card" class="review-inner">
+      <!-- 首次使用轻引导横幅（首题完成后或点「知道了」自动永久收起） -->
+      <div v-if="d.showOnboarding" class="onboarding-bar" data-testid="onboarding-bar">
+        <span class="onboarding-text">
+          <b>新手 3 步上手：</b>① 先独立口述回忆 → ② 按 <kbd>Space</kbd> 核对得分点（或切到 AI 录音判分）→ ③ 按 <kbd>Enter</kbd> 提交（手滑可 <kbd>Ctrl+Z</kbd> 撤销）
+        </span>
+        <div class="inline-actions">
+          <button class="subtle-button" @click="d.selectView('plan')">查看今日计划</button>
+          <button class="subtle-button" data-testid="dismiss-onboarding" @click="d.dismissOnboarding()">知道了</button>
+        </div>
+      </div>
+
       <!-- 返回原题栈（从前置/跨领域联动跳过来时显示） -->
       <div v-if="d.jumpStack.length" class="jump-return-bar" data-testid="jump-return-bar">
         <button class="subtle-button" data-testid="jump-return-btn" @click="d.returnFromJump()">
@@ -86,9 +159,29 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         <span v-if="card.freq >= 2" class="pill hot">高频 ×{{ card.freq }}</span>
         <span v-if="card.sourceRef" class="pill source-tag">来源 {{ card.sourceRef }}</span>
         <span v-if="card.difficulty" :class="['pill', card.difficulty.toLowerCase()]">{{ card.difficulty }}</span>
+        <button :class="['pill-button', 'star-btn', { selected: isStarred }]" data-testid="star-card-btn" :aria-pressed="isStarred" @click="d.toggleStar(card)">
+          <Icon name="star" :size="13" /> {{ isStarred ? '已收藏重点' : '收藏重点' }}
+        </button>
+        <button :class="['pill-button', { selected: noteOpen || Boolean(noteDraft) }]" data-testid="toggle-note-btn" @click="noteOpen = !noteOpen">
+          <Icon name="note" :size="13" /> {{ noteDraft ? '我的口诀' : '记口诀' }}
+        </button>
         <button v-if="card.lcSlug" class="text-button" @click="d.bridge.openExternalUrl('https://leetcode.cn/problems/' + card.lcSlug + '/')">
           打开力扣原题 <Icon name="external" :size="13" />
         </button>
+      </div>
+
+      <!-- 个人记忆口诀 / 随手笔记（失焦自动保存，考前急救自动高亮） -->
+      <div v-if="noteOpen" class="personal-note-box" data-testid="personal-note-box">
+        <label class="note-label">
+          <Icon name="note" :size="14" /> 我的记忆口诀 / 面试随记（自动保存，考前 30 分钟急救会优先高亮）
+        </label>
+        <textarea
+          v-model="noteDraft"
+          data-testid="personal-note-input"
+          rows="2"
+          placeholder="写一句自己的大白话口诀或某公司真题变形…"
+          @blur="saveNote"
+        />
       </div>
 
       <!-- 温和的前置先修提示（不拦截，一键跳去先学并支持一键返回） -->
@@ -118,21 +211,42 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
             <Icon name="bot" :size="14" /> 作答让 {{ d.store.settings.cliProvider === 'gemini' ? 'Gemini' : 'Codex' }} 判分
           </button>
         </div>
-        <small class="muted">Windows 可按 Win+H 语音听写</small>
+        <small class="muted">支持语音直喂 Gemini CLI 或 Win+H 语音输入</small>
       </div>
 
       <div v-if="d.aiMode" class="answer-input panel">
-        <label class="field-label">我的作答<textarea v-model="d.answer" rows="4" placeholder="先尝试独立回答，再交给 AI 考官…" /></label>
+        <!-- 🎙 一键录音直喂 Gemini CLI（原生 16kHz 单声道 WAV，无需额外 STT） -->
+        <div class="voice-bar" data-testid="voice-bar">
+          <button :class="['voice-rec-btn', { recording }]" :disabled="d.judging" data-testid="voice-record-btn" @click="toggleRecording">
+            <Icon :name="recording ? 'stop' : 'mic'" :size="14" />
+            {{ recording ? `停止录音 ${formatTime(recordSec)}` : (d.recordedAudio ? '重新录音' : '语音口述（直喂 Gemini CLI）') }}
+          </button>
+          <div v-if="recording" class="voice-meter" aria-label="音量波形">
+            <span class="rec-dot" />
+            <div class="meter-track"><div class="meter-fill" :style="{ width: Math.max(8, audioLevel) + '%' }" /></div>
+            <small class="muted">16kHz WAV 录制中…</small>
+          </div>
+          <div v-else-if="d.recordedAudio" class="voice-ready">
+            <span class="pill stage-consolidate">已录 {{ d.recordedAudio.durationSec }}s · {{ d.recordedAudio.sizeKb }} KB WAV</span>
+            <audio class="voice-audio" controls :src="d.recordedAudio.blobUrl" />
+            <button class="text-button" @click="d.clearRecordedAudio()">清除录音</button>
+          </div>
+          <small v-else class="muted">中英八股术语直接听懂，自动还原逐字稿 + 语速点评</small>
+        </div>
+        <p v-if="recordError" role="alert" class="error-message">{{ recordError }}</p>
+
+        <label class="field-label">我的作答（可打字 / Win+H / 录音判分后自动回填逐字稿）<textarea v-model="d.answer" rows="4" placeholder="先尝试独立口述或打字回答，再交给 AI 考官…" /></label>
         <label v-if="card.pillar === 'leetcode'" class="field-label">白板代码<textarea v-model="d.code" class="code-editor" rows="6" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="// 在此独立编写代码" /></label>
         <div class="inline-actions">
-          <button class="primary" :disabled="d.judging" @click="d.runJudge">
+          <button class="primary" :disabled="d.judging || recording" @click="d.runJudge">
             <Icon name="sparkles" :size="14" />
-            {{ d.judging ? '考官判分中…' : 'CLI 判分 (G)' }}
+            {{ d.judging ? '考官判分中…' : (d.recordedAudio ? '发送语音 CLI 判分 (G)' : 'CLI 判分 (G)') }}
           </button>
           <small class="muted">Ctrl + Enter</small>
         </div>
         <p v-if="d.judgeError" role="alert" class="error-message">{{ d.judgeError }}</p>
         <p v-if="d.judge" class="feedback">{{ d.judge.feedback }}</p>
+        <p v-if="d.judge?.deliveryFeedback" class="notice"><b>口述表达点评：</b>{{ d.judge.deliveryFeedback }}</p>
       </div>
 
       <div v-if="card.pillar === 'leetcode'" class="leetcode-meta">
@@ -181,7 +295,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
           </div>
         </template>
         <div v-else class="rubric-hidden" data-testid="rubric-hidden">
-          <p class="muted">{{ d.aiMode ? '请先在上方独立作答，点击「CLI 判分」后自动展开得分点；或答完后手动展开核对。' : '请先独立回忆或口述回答，答完后再展开核对得分点，避免提前剧透。' }}</p>
+          <p class="muted">{{ d.aiMode ? '请先在上方独立口述/打字作答，点击「CLI 判分」后自动展开得分点；或答完后手动展开核对。' : '请先独立回忆或口述回答，答完后再展开核对得分点，避免提前剧透。' }}</p>
           <div class="inline-actions">
             <button @click="d.skip">跳过</button>
             <button :class="{ primary: !d.aiMode }" data-testid="reveal-rubric" @click="d.showRubric = true">{{ d.aiMode ? '我已答完，展开得分点' : '我已答完，显示得分点' }} <kbd>Space</kbd></button>
@@ -190,8 +304,8 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
       </article>
 
       <div class="shortcut-bar">
-        <template v-if="!d.showRubric"><kbd>Space</kbd> / <kbd>Enter</kbd> 显示得分点 <kbd>G</kbd> AI 判分 <kbd>↑</kbd> 上一题</template>
-        <template v-else><kbd>1–9</kbd> 勾选 <kbd>Shift+数字</kbd> 模糊 <kbd>A</kbd> 全中 <kbd>Space</kbd> 答案 <kbd>G</kbd> AI 判分 <kbd>Enter</kbd> 提交 <kbd>↑</kbd> 上一题</template>
+        <template v-if="!d.showRubric"><kbd>Space</kbd> / <kbd>Enter</kbd> 显示得分点 <kbd>G</kbd> AI 判分 <kbd>↑</kbd> 上一题 <kbd>Ctrl+Z</kbd> 撤销提交</template>
+        <template v-else><kbd>1–9</kbd> 勾选 <kbd>Shift+数字</kbd> 模糊 <kbd>A</kbd> 全中 <kbd>Space</kbd> 答案 <kbd>G</kbd> AI 判分 <kbd>Enter</kbd> 提交 <kbd>Ctrl+Z</kbd> 撤销</template>
       </div>
 
       <article v-if="d.judge?.followUp" class="panel follow-up">

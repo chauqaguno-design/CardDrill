@@ -168,6 +168,10 @@ function toggleGroup(p: CardPillar, name: string) {
         <input v-model="d.highFreqOnly" type="checkbox" @change="d.setFilter()" />
         只看高频（≥2次）
       </label>
+      <label class="check-label freq-filter">
+        <input v-model="d.starredOnly" type="checkbox" @change="d.setFilter()" />
+        只看星标重点 ({{ d.counts.starred }})
+      </label>
     </div>
 
     <div class="sidebar-actions">
