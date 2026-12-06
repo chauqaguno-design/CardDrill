@@ -3,10 +3,11 @@ name: Windows installer
 on:
   workflow_dispatch:
   push:
+    branches: ['main']
     tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   installer:
@@ -33,8 +34,17 @@ jobs:
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
           if (!$installer) { throw 'NSIS installer not found' }
           Copy-Item -LiteralPath $installer.FullName -Destination CardDrill-Setup.exe
+          Get-Item CardDrill-Setup.exe | Select-Object Name, @{Name='MB';Expression={[math]::Round($_.Length/1MB,2)}}
       - uses: actions/upload-artifact@v4
         with:
           name: CardDrill-Setup
           path: CardDrill-Setup.exe
           if-no-files-found: error
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag CardDrill-Setup.exe --title "CardDrill $tag" --notes "CardDrill（简卡）Windows 一键安装包（Tauri 2 NSIS）。下载 CardDrill-Setup.exe 双击即可安装。" --latest

@@ -183,13 +183,22 @@ fn cli_command(provider: &str) -> Result<Command> {
     for path in find_program(provider) {
         if !cfg!(windows) || path.extension().and_then(|x| x.to_str()) == Some("exe") { return Ok(hidden_command(path)); }
         if let Some(parent) = path.parent() {
-            let entry = if provider == "gemini" { "node_modules/@google/gemini-cli/dist/index.js" } else { "node_modules/@openai/codex/bin/codex.js" };
-            let js = parent.join(entry);
-            if js.is_file() {
+            let candidates: &[&str] = if provider == "gemini" {
+                &["node_modules/@google/gemini-cli/dist/index.js", "node_modules/@google/gemini-cli/bundle/gemini.js"]
+            } else {
+                &["node_modules/@openai/codex/bin/codex.js"]
+            };
+            let js = candidates.iter().map(|entry| parent.join(entry)).find(|p| p.is_file());
+            if let Some(js) = js {
                 let local_node = parent.join("node.exe");
                 let node = if local_node.is_file() { local_node } else if let Some(p) = find_program("node").into_iter().find(|p|p.extension().and_then(|s|s.to_str())==Some("exe")) { p } else { continue };
                 let mut cmd = hidden_command(node);
                 cmd.arg(js);
+                return Ok(cmd);
+            }
+            if cfg!(windows) && path.extension().and_then(|x| x.to_str()) == Some("cmd") {
+                let mut cmd = hidden_command("cmd.exe");
+                cmd.args(["/C"]).arg(&path);
                 return Ok(cmd);
             }
         }
