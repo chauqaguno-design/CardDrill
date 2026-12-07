@@ -19,6 +19,7 @@ const form = ref({ title: '', pillar: 'bagu' as CardPillar, category: '', chain:
 const projectForm = ref({ name: '', subtitle: '', resumeText: '', chain: '架构与取舍', title: '', rubric: '', answer: '' })
 const generatedProjectCards = ref<{ draft: DistilledCardDraft; selected: boolean }[]>([])
 const skill = ref<SkillId>('interviewer-bagu'), skillText = ref('')
+const tokenDraft = ref('')
 
 const existingCategories = computed(() => [...new Set(d.cards.filter(c => c.pillar === form.value.pillar).map(c => c.category))])
 const providerPresets = computed(() => modelPresets[d.store.settings.cliProvider])
@@ -45,6 +46,9 @@ watch(() => [d.modal, d.editing], () => {
   }
   if (d.modal === 'project') {
     projectForm.value = { name: '', subtitle: '', resumeText: '', chain: '架构与取舍', title: '', rubric: '', answer: '' }
+  }
+  if (d.modal === 'settings') {
+    tokenDraft.value = d.remoteToken
   }
 }, { immediate: true })
 watch(() => [skill.value, d.snapshot?.skills], () => skillText.value = d.snapshot?.skills[skill.value] ?? '', { immediate: true })
@@ -272,6 +276,22 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
               <button @click="d.backup">导出 JSON 备份</button>
               <label class="file-button">导入 JSON 备份 <input type="file" accept=".json,application/json" @change="importFile" /></label>
             </div>
+            <h3><Icon name="smartphone" :size="15" /> 电脑 ↔ 手机 App 联动</h3>
+            <div v-if="d.isRemote" class="mobile-sync-box">
+              <div class="inline-actions">
+                <span :class="['pill', d.remoteOnline ? 'text-mastered' : 'text-fuzzy']">
+                  {{ d.remoteOnline ? '✓ 已连接电脑端实时同步' : '离线缓存模式（重连后自动合并进度）' }}
+                </span>
+                <button class="primary" :disabled="d.syncing" @click="d.syncNow(false)">
+                  <Icon name="refresh" :size="13" /> {{ d.syncing ? '同步中…' : '立即双向同步' }}
+                </button>
+              </div>
+              <div class="inline-actions" style="width:100%;">
+                <input v-model="tokenDraft" placeholder="输入电脑端 6 位配对码" style="flex:1; min-width:140px;" />
+                <button @click="d.updateRemoteToken(tokenDraft)">更新配对码</button>
+              </div>
+            </div>
+            <p v-else class="notice">双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong> 快捷方式，手机扫码即可全屏安装到桌面，与本机共享同一份题库/进度并远程调用本机 Gemini / Codex CLI。</p>
             <h3>面试官 & 教练 Skills 编辑器</h3>
             <select v-model="skill"><option v-for="s in skillIds" :key="s" :value="s">{{ s }}.md</option></select>
             <textarea v-model="skillText" rows="13" class="code-editor" />

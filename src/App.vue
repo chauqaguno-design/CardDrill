@@ -13,6 +13,7 @@ import CramModeView from './components/CramModeView.vue'
 import MockInterviewView from './components/MockInterviewView.vue'
 import StatsView from './components/StatsView.vue'
 import ToolboxModal from './components/ToolboxModal.vue'
+import MobileBottomNav from './components/MobileBottomNav.vue'
 import Icon from './components/Icon.vue'
 
 const d = useCardDrill()
@@ -36,14 +37,27 @@ function key(e: KeyboardEvent) {
     d.undoLastSubmit()
   }
 }
-onMounted(() => { void d.boot(); window.addEventListener('keydown', key) })
-onUnmounted(() => window.removeEventListener('keydown', key))
+function onVisible() {
+  if (document.visibilityState === 'visible' && (d.isRemote || d.bridge.isDesktop) && !d.judging && !d.qaBusy && !d.tutorLoading) {
+    void d.syncNow(true)
+  }
+}
+onMounted(() => {
+  void d.boot()
+  window.addEventListener('keydown', key)
+  document.addEventListener('visibilitychange', onVisible)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', key)
+  document.removeEventListener('visibilitychange', onVisible)
+})
 </script>
 
 <template>
   <div id="card-drill" class="app-shell" :data-theme="d.store.settings.theme" :style="{ fontSize: (14 * d.store.settings.fontScale / 100) + 'px' }">
     <TopBar />
-    <div class="workspace">
+    <div :class="['workspace', { 'mobile-nav-open': d.mobileNavOpen, 'mobile-queue-open': d.mobileQueueOpen }]">
+      <div v-if="d.mobileNavOpen || d.mobileQueueOpen" class="mobile-drawer-backdrop" @click="d.closeMobileOverlays()" />
       <SidebarNav />
       <template v-if="d.loading">
         <main class="main-pane"><div class="empty-state"><span class="empty-icon"><Icon name="clock" :size="24" /></span><h2>正在读取本地题库…</h2></div></main>
@@ -63,6 +77,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     </div>
     <ToolboxModal />
     <QaDrawer />
+    <MobileBottomNav />
     <div v-if="d.toast" class="toast" role="status">
       <span>{{ d.toast }}</span>
       <button v-if="d.toastCanUndo && d.lastUndo" class="toast-undo-btn" data-testid="undo-submit-btn" @click="d.undoLastSubmit()">

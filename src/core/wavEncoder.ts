@@ -75,6 +75,32 @@ export interface VoiceRecorderSession {
   cancel(): void
 }
 
+export function canDirectMicRecord(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.isSecureContext) && Boolean(navigator.mediaDevices?.getUserMedia)
+}
+
+export async function decodeAudioFileToWav(file: File): Promise<RecordedWav> {
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  if (!AudioCtx) throw new Error('当前浏览器不支持音频解码，请直接使用文字或键盘语音输入。')
+  const arrayBuffer = await file.arrayBuffer()
+  const ctx = new AudioCtx()
+  try {
+    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0))
+    const mono = decoded.getChannelData(0)
+    const bytes = encodeMonoWav(mono, decoded.sampleRate, 16000)
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' })
+    return {
+      bytes,
+      base64: uint8ToBase64(bytes),
+      blobUrl: URL.createObjectURL(blob),
+      durationSec: Math.max(1, Math.round(decoded.duration)),
+      sizeKb: Math.max(1, Math.round(bytes.length / 1024))
+    }
+  } finally {
+    void ctx.close().catch(() => {})
+  }
+}
+
 export async function startMicWavRecording(onLevel?: (level: number) => void): Promise<VoiceRecorderSession> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前环境不支持麦克风录音，请使用文本框或 Win+H 听写。')

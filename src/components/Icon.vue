@@ -7,6 +7,7 @@ export type IconName =
   | 'calendar' | 'link' | 'arrow-left' | 'compass' | 'play'
   | 'star' | 'undo' | 'note' | 'stop' | 'activity'
   | 'graduation' | 'message' | 'send' | 'trash' | 'cpu'
+  | 'menu' | 'smartphone' | 'wifi' | 'more'
 
 defineProps<{ name: IconName; size?: number }>()
 </script>
@@ -194,6 +195,23 @@ defineProps<{ name: IconName; size?: number }>()
       <rect x="6" y="6" width="12" height="12" rx="2" />
       <rect x="10" y="10" width="4" height="4" />
       <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+    </template>
+    <template v-else-if="name === 'menu'">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </template>
+    <template v-else-if="name === 'smartphone'">
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M11 18h2" />
+    </template>
+    <template v-else-if="name === 'wifi'">
+      <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+      <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+      <path d="M12 20h.01" />
+    </template>
+    <template v-else-if="name === 'more'">
+      <circle cx="5" cy="12" r="1.5" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+      <circle cx="19" cy="12" r="1.5" fill="currentColor" />
     </template>
   </svg>
 </template>

@@ -287,7 +287,7 @@ export interface ForgettingDiagnosis {
 export interface CliAvailability {
   gemini: boolean
   codex: boolean
-  mode: 'tauri' | 'web-dev' | 'web-static'
+  mode: 'tauri' | 'lan-bridge' | 'web-dev' | 'web-static'
 }
 
 export interface PlatformBridge {

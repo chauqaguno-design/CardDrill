@@ -13,7 +13,7 @@ import {
   buildCramCards, buildMockInterviewRound, computeWeightedScore,
   DEFAULT_DAILY_QUOTAS, buildDailyPlan, getLearningStage, isCardReviewedToday, resolveKnowledgeLinks
 } from '../core'
-import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson } from '../bridge'
+import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson, RemoteBridge, getRemotePairingToken, setRemotePairingToken } from '../bridge'
 import { localDay, pillarLabels } from './uiLabels'
 
 export type View = 'plan' | 'qa' | 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
@@ -105,6 +105,13 @@ export function useCardDrill() {
   const qaBusy = ref(false)
   const qaError = ref('')
   const qaActiveEntry = ref<QaBankEntry | null>(null)
+  const mobileNavOpen = ref(false)
+  const mobileQueueOpen = ref(false)
+  const mobileMoreOpen = ref(false)
+  const isRemote = bridge instanceof RemoteBridge
+  const remoteOnline = ref(false)
+  const remoteToken = ref(getRemotePairingToken())
+  const syncing = ref(false)
   const mockResults = ref<{ card: Card; marks: RubricMark[]; lcAc: LeetCodeAcMode; lcMinutes?: number; stuckTags: StuckTag[]; score: ReturnType<typeof computeWeightedScore>; followUpAnswer?: string }[]>([])
   const followUpAnswer = ref('')
   const mockActive = ref(false)
@@ -118,10 +125,18 @@ export function useCardDrill() {
     clearTimeout(toastTimeout)
     toastTimeout = setTimeout(() => { toast.value = ''; toastCanUndo.value = false }, opts?.durationMs ?? (opts?.undoable ? 8000 : 4000))
   }
+  function closeMobileOverlays() {
+    mobileNavOpen.value = false
+    mobileQueueOpen.value = false
+    mobileMoreOpen.value = false
+  }
   function persist() {
     store.value.updatedAt = new Date().toISOString()
     const data = JSON.parse(JSON.stringify(store.value)) as ProgressStore
-    saveTail = saveTail.catch(() => {}).then(() => bridge.saveProgress(data))
+    saveTail = saveTail.catch(() => {}).then(async () => {
+      await bridge.saveProgress(data)
+      if (bridge instanceof RemoteBridge) remoteOnline.value = bridge.online
+    })
     return saveTail.catch(e => notify('保存失败：' + String(e)))
   }
   const progressFor = (card: Card) => store.value.cards[card.id] ?? createInitialProgress(card)
@@ -389,6 +404,7 @@ export function useCardDrill() {
   }
 
   function selectView(next: View) {
+    closeMobileOverlays()
     if (next === view.value) {
       if (next === 'all') clearFilters(true)
       return
@@ -408,6 +424,7 @@ export function useCardDrill() {
   }
 
   function selectGroup(p: CardPillar | '', c = '', ch = '', mode: 'review' | 'all' = 'review') {
+    closeMobileOverlays()
     if (mockActive.value) finishMock()
     jumpStack.value = []
     activePlanBlockId.value = null
@@ -489,6 +506,7 @@ export function useCardDrill() {
   }
   function goTo(index: number) {
     if (index < 0 || index >= roundCards.value.length) return
+    mobileQueueOpen.value = false
     currentIndex.value = index; resetDraft()
   }
   function toggleMark(index: number, mark: RubricMark = 'hit') {
@@ -574,11 +592,36 @@ export function useCardDrill() {
     cards.value = parseDeckFiles(deck.files)
     roundCards.value = roundCards.value.map(c => cards.value.find(n => n.id === c.id)).filter((c): c is Card => !!c)
   }
+  async function syncNow(silent = false) {
+    if (syncing.value || loading.value) return
+    syncing.value = true
+    try {
+      const [p, a] = await Promise.all([bridge.loadProgress(), bridge.checkCliStatus()])
+      store.value = p
+      availability.value = a
+      if (bridge instanceof RemoteBridge) remoteOnline.value = bridge.online
+      await refresh()
+      ensureTodayPlan(false)
+      if (!silent) {
+        notify(isRemote ? (remoteOnline.value ? '已与电脑端双向同步完成' : '当前离线，已保留本地进度') : '题库与进度已刷新')
+      }
+    } catch (e) {
+      if (!silent) notify('同步失败：' + String(e))
+    } finally {
+      syncing.value = false
+    }
+  }
+  async function updateRemoteToken(next: string) {
+    setRemotePairingToken(next)
+    remoteToken.value = getRemotePairingToken()
+    await syncNow(false)
+  }
   async function boot() {
     loading.value = true
     try {
       const [p, a] = await Promise.all([bridge.loadProgress(), bridge.checkCliStatus()])
       store.value = p; availability.value = a
+      if (bridge instanceof RemoteBridge) remoteOnline.value = bridge.online
       await refresh()
       ensureTodayPlan(false)
       pillar.value = 'bagu'; category.value = ''; chain.value = ''
@@ -680,6 +723,7 @@ export function useCardDrill() {
   }
 
   function openQaDrawer(prefill?: string) {
+    closeMobileOverlays()
     qaOpen.value = true
     qaError.value = ''
     if (typeof prefill === 'string' && prefill.trim()) qaQuestion.value = prefill.trim()
@@ -948,8 +992,9 @@ export function useCardDrill() {
     showOnboarding, preview, cramCards, diagnosis, diagnosing, diagnosisError, adaptingPlan, planError, pingBusy, pingResult,
     tutorOpen, tutorLoading, tutorLesson, tutorError, tutorCheckOpen,
     qaOpen, qaQuestion, qaUseActiveCard, qaBusy, qaError, qaActiveEntry, qaBank, qaRetrievedPreview,
+    mobileNavOpen, mobileQueueOpen, mobileMoreOpen, isRemote, remoteOnline, remoteToken, syncing,
     mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
-    notify, persist, progressFor, stageFor, dismissOnboarding, boot, refresh, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
+    notify, persist, progressFor, stageFor, dismissOnboarding, boot, refresh, syncNow, updateRemoteToken, closeMobileOverlays, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
     practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, undoLastSubmit, setTheme, zoom, setCliModel, setCliThinking,
     setRecordedAudio, clearRecordedAudio, toggleStar, setCardNote, testCliConnection, runTutor, closeTutor, applyTutorMnemonic,
     openQaDrawer, closeQaDrawer, askQaQuestion, convertQaToFlashcard, deleteQaEntry, runJudge, addFollowUp, distill,

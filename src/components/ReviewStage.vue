@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { renderSafeInline, renderSafeMarkdown, startMicWavRecording, type VoiceRecorderSession } from '../core'
+import { canDirectMicRecord, decodeAudioFileToWav, renderSafeInline, renderSafeMarkdown, startMicWavRecording, type VoiceRecorderSession } from '../core'
 import { useDrill } from '../composables/useCardDrill'
 import { formatTime, pillarLabels, stageLabels, statusLabels, stuckTags } from '../composables/uiLabels'
 import Icon from './Icon.vue'
@@ -20,6 +20,8 @@ const recording = ref(false)
 const recordSec = ref(0)
 const audioLevel = ref(0)
 const recordError = ref('')
+const supportsDirectMic = computed(() => canDirectMicRecord())
+const decodingAudio = ref(false)
 let micSession: VoiceRecorderSession | null = null
 let recTicker: ReturnType<typeof setInterval> | undefined
 
@@ -65,6 +67,23 @@ async function toggleRecording() {
   } catch (e) {
     recordError.value = String(e)
     cancelRecording()
+  }
+}
+
+async function onAudioFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  recordError.value = ''
+  decodingAudio.value = true
+  try {
+    const wav = await decodeAudioFileToWav(file)
+    d.setRecordedAudio(wav)
+  } catch (e) {
+    recordError.value = String(e)
+  } finally {
+    decodingAudio.value = false
   }
 }
 
@@ -301,12 +320,17 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
       </article>
 
       <div v-if="d.aiMode" class="answer-input panel">
-        <!-- 🎙 一键录音直喂 Gemini CLI（原生 16kHz 单声道 WAV，无需额外 STT） -->
+        <!-- 🎙 一键录音直喂 Gemini CLI（安全上下文直接麦克风；局域网 HTTP 手机端自动走系统录音转 16kHz WAV） -->
         <div class="voice-bar" data-testid="voice-bar">
-          <button :class="['voice-rec-btn', { recording }]" :disabled="d.judging" data-testid="voice-record-btn" @click="toggleRecording">
+          <button v-if="supportsDirectMic" :class="['voice-rec-btn', { recording }]" :disabled="d.judging" data-testid="voice-record-btn" @click="toggleRecording">
             <Icon :name="recording ? 'stop' : 'mic'" :size="14" />
             {{ recording ? `停止录音 ${formatTime(recordSec)}` : (d.recordedAudio ? '重新录音' : '语音口述（直喂 Gemini CLI）') }}
           </button>
+          <label v-else class="file-button voice-rec-btn" data-testid="voice-capture-btn">
+            <Icon name="mic" :size="14" />
+            {{ decodingAudio ? '音频转码中…' : (d.recordedAudio ? '重新系统录音' : '系统录音直喂 Gemini CLI') }}
+            <input type="file" accept="audio/*" capture :disabled="d.judging || decodingAudio" @change="onAudioFileSelected" />
+          </label>
           <div v-if="recording" class="voice-meter" aria-label="音量波形">
             <span class="rec-dot" />
             <div class="meter-track"><div class="meter-fill" :style="{ width: Math.max(8, audioLevel) + '%' }" /></div>
@@ -317,7 +341,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
             <audio class="voice-audio" controls :src="d.recordedAudio.blobUrl" />
             <button class="text-button" @click="d.clearRecordedAudio()">清除录音</button>
           </div>
-          <small v-else class="muted">中英八股术语直接听懂，自动还原逐字稿 + 语速点评</small>
+          <small v-else class="muted">{{ supportsDirectMic ? '中英八股术语直接听懂，自动还原逐字稿 + 语速点评' : '点按钮调用手机系统录音并自动转 WAV 发给电脑端 Gemini（也可直接用手机键盘语音输入）' }}</small>
         </div>
         <p v-if="recordError" role="alert" class="error-message">{{ recordError }}</p>
 

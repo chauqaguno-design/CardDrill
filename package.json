@@ -1,6 +1,6 @@
 {
   "name": "carddrill",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "CardDrill (简卡) — 轻量级本地个人面试刷题桌面端（八股基础 · LeetCode 算法 · 项目深挖 + Gemini/Codex CLI）",
@@ -10,9 +10,12 @@
     "preview": "vite preview --host 127.0.0.1 --port 4176",
     "test": "vitest run",
     "test:watch": "vitest",
+    "mobile": "node scripts/launch-mobile.mjs",
+    "mobile:server": "node scripts/mobile-server.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
+    "qrcode": "^1.5.4",
     "vue": "^3.5.13"
   },
   "devDependencies": {

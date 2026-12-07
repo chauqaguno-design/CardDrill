@@ -79,7 +79,11 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
    - **不懂这题 · AI 精讲**：遇到完全没印象或吃不透的题目，一键进入独立教学阶段——AI 结合本题及前置知识输出「生活类比 → 核心因果链 → 高频混淆坑点 → 一句话口诀（可一键存入我的口诀）→ 理解检验小问」，**绝不污染错题本与遗忘统计**，听懂后点击「我听懂了，开始自测」无缝切回背诵；
    - **问八股（`Ctrl+K`）+ 问题库**：零依赖本地检索（`<5ms`）实时在全部 228 张卡片中定位 Top 4 相关八股作为参考上下文，解答自动沉淀到左侧 **「问题库」**，带可点击跳转的本地引用芯片，并支持 **一键「转为复习闪卡」**；
    - **软件内切换模型 & 思考难度**：支持在设置页与问答抽屉直接切换 `gemini` / `codex` 模型（含 `auto`、`gemini-4-neon`、`gemini-4-hydrogen`、`gemini-3.8-flash`、`gemini-3.5-flash`、`gemini-3.1-pro-preview`、`gemini-2.5-pro` 及任意自定义模型 ID），并统一调节 **思考难度（自动 / 极速 / 低 / 中 / 高 / 极高）**，无需手动修改 `~/.gemini/settings.json`。
-4. **🎙 语音口述直喂 Gemini CLI + 极简零门槛体验**
+4. **📱 手机端 PWA + 电脑桌面一键联动（双向实时同步 + 远程共享本机 AI CLI）**
+   - 运行 `npm run mobile` 或双击电脑桌面 **`启动 CardDrill 手机联动`**，自动启动局域网联动服务（端口 `5177`）并弹出扫码控制台；
+   - 手机扫码即可免注册永久配对，支持 iPhone Safari / Android Chrome **「添加到主屏幕」** 像独立原生 App 一样全屏打开（专属底部 5 标签导航、侧滑章节/题单抽屉、断网离线缓存并在重连时自动合并复习进度与问题库）；
+   - 直接共享桌面端 `AppData` 同一份 Markdown 题库与 `progress.json`，并在手机上无缝调用电脑本机的 `gemini` / `codex` CLI（含 AI 费曼精讲、问八股与系统录音转 16kHz WAV 语音判分）。
+5. **🎙 语音口述直喂 Gemini CLI + 极简零门槛体验**
    - 卡片页内置零依赖 `16kHz 单声道 .wav` 麦克风录音，直接将音频喂给本机 **`gemini CLI`** 判分（中英技术术语零听错），自动回填口述逐字稿 `transcript` 并给出语速/停顿点评；
    - 支持 **`Ctrl+Z` / 一键撤销提交**、**★ 重点收藏** 与 **我的记忆口诀（考前 30 分钟急救自动高亮）**、**粘贴简历 5 行描述一键生成独立项目深挖卡组**，以及设置页 **一键 Ping 连接与鉴权诊断**。
 5. **面经一键转卡 + 小林 `CS-Base` 仓库蒸馏**
@@ -117,7 +121,10 @@ cd CardDrill
 npm ci
 npm run dev
 
-# 全量测试（38/38）与类型/生产构建
+# 启动电脑 ↔ 手机局域网联动服务并自动打开扫码控制台
+npm run mobile
+
+# 全量测试（40/40）与类型/生产构建
 npm test
 npm run build
 
@@ -125,6 +132,6 @@ npm run build
 npm run tauri build -- --bundles nsis
 ```
 
-推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.4.0 && git push origin v0.4.0`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.5.0 && git push origin v0.5.0`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
 
 完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。

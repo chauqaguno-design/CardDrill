@@ -4,17 +4,30 @@ import { themes } from '../composables/uiLabels'
 import Icon from './Icon.vue'
 const d = useDrill()
 async function refresh() {
-  try { await d.refresh(); d.notify('题库已刷新') } catch (e) { d.notify(String(e)) }
+  await d.syncNow(false)
 }
 </script>
 
 <template>
   <header class="topbar">
     <div class="top-main">
+      <button class="icon-button mobile-only-btn" data-testid="mobile-menu-btn" aria-label="打开章节目录" @click="d.mobileNavOpen = !d.mobileNavOpen; d.mobileQueueOpen = false">
+        <Icon name="menu" :size="16" />
+      </button>
       <div class="brand">
         <span class="brand-mark"><Icon name="brand" :size="16" /></span>
         CardDrill <span class="brand-cn">· 简卡</span>
       </div>
+      <button
+        v-if="d.isRemote"
+        :class="['remote-pill', d.remoteOnline ? 'is-online' : 'is-offline']"
+        data-testid="remote-sync-pill"
+        :title="d.remoteOnline ? '已连接电脑实时同步（点击立即同步）' : '当前离线缓存模式（点击尝试重连电脑）'"
+        @click="refresh"
+      >
+        <Icon name="wifi" :size="12" />
+        <span>{{ d.syncing ? '同步中…' : (d.remoteOnline ? '已连电脑' : '离线缓存') }}</span>
+      </button>
       <div class="top-counts" data-testid="scoped-counts">
         <span :class="['scope-chip', d.pillar ? 'pillar-' + d.pillar : '']" :title="'当前统计范围：' + d.scopeLabel">
           {{ d.scopeLabel }} <b>{{ d.counts.total }}</b>
@@ -51,6 +64,14 @@ async function refresh() {
         </button>
         <button :class="['pillar-pill', 'pillar-project', { selected: d.pillar === 'project' }]" data-quick-pillar="project" @click="d.selectGroup('project')">
           <Icon name="rocket" :size="12" /> 项目 <b>{{ d.pillarTotals.project }}</b>
+        </button>
+        <button
+          v-if="['review', 'queue', 'wrong'].includes(d.view) && d.roundCards.length"
+          class="pillar-pill mobile-queue-pill"
+          data-testid="mobile-queue-btn"
+          @click="d.mobileQueueOpen = !d.mobileQueueOpen; d.mobileNavOpen = false"
+        >
+          <Icon name="layers" :size="12" /> 题单 {{ Math.min(d.currentIndex + 1, d.roundCards.length) }}/{{ d.roundCards.length }}
         </button>
       </div>
       <span class="sync-label">

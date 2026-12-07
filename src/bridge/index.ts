@@ -1,5 +1,7 @@
-import type { AppSettings, CliAvailability, CliProvider, DeckSnapshot, MarkdownFileEntry, PlatformBridge, ProgressStore, SkillId, ThinkingEffort } from '../core/types'
+import type { CliAvailability, CliProvider, DeckSnapshot, MarkdownFileEntry, PlatformBridge, ProgressStore, SkillId, ThinkingEffort } from '../core/types'
+import { mergeProgressStores } from '../core/progressMerge'
 const PROGRESS = 'carddrill_progress_v1', FILES = 'carddrill_custom_files_v1', SKILLS = 'carddrill_custom_skills_v1'
+const REMOTE_TOKEN_KEY = 'carddrill_remote_token_v1', REMOTE_DECK_CACHE = 'carddrill_remote_deck_cache_v1', DEVICE_PREFS_KEY = 'carddrill_device_prefs_v1'
 const bundled = import.meta.glob('../../deck/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string,string>
 const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting','plan-daily','tutor-bagu','qa-assistant']
 const now = () => new Date().toISOString()
@@ -107,6 +109,196 @@ export class TauriBridge implements PlatformBridge {
   runCliPrompt(provider:CliProvider,prompt:string,timeoutMs=30000,options?:{audioBase64?:string;model?:string;thinking?:ThinkingEffort}) { return invoke<{ok:boolean;raw:string;error?:string}>('run_cli_prompt',{provider,prompt,timeoutMs,audioBase64:options?.audioBase64 ?? null,model:options?.model ?? null,thinking:options?.thinking ?? null}) }
   openExternalUrl(url:string) { return invoke<void>('open_external_url',{url:safeUrl(url)}) }
 }
+
+function captureUrlToken(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const u = new URL(window.location.href)
+    const t = u.searchParams.get('token')?.trim() ?? ''
+    if (/^\d{6}$/.test(t)) {
+      localStorage.setItem(REMOTE_TOKEN_KEY, t)
+      u.searchParams.delete('token')
+      window.history.replaceState({}, '', u.pathname + u.search + u.hash)
+      return t
+    }
+    return localStorage.getItem(REMOTE_TOKEN_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function setRemotePairingToken(token: string) {
+  const clean = token.trim()
+  if (clean) localStorage.setItem(REMOTE_TOKEN_KEY, clean)
+  else localStorage.removeItem(REMOTE_TOKEN_KEY)
+}
+
+export function getRemotePairingToken(): string {
+  try { return localStorage.getItem(REMOTE_TOKEN_KEY) ?? '' } catch { return '' }
+}
+
+/**
+ * Mobile / LAN Companion Bridge: talks to PC `mobile-server.mjs` over `/api/*`,
+ * keeping an offline localStorage cache and auto-merging progress upon reconnect.
+ */
+export class RemoteBridge implements PlatformBridge {
+  readonly isDesktop = false
+  readonly isRemote = true
+  online = false
+  private fallback = new WebBridge()
+
+  private headers(): Record<string, string> {
+    const t = getRemotePairingToken()
+    return {
+      'Content-Type': 'application/json',
+      ...(t ? { 'X-CardDrill-Token': t } : {})
+    }
+  }
+
+  private readDevicePrefs(): Partial<ProgressStore['settings']> {
+    return read<Partial<ProgressStore['settings']>>(DEVICE_PREFS_KEY, {})
+  }
+
+  private saveDevicePrefs(settings: ProgressStore['settings']) {
+    write(DEVICE_PREFS_KEY, { theme: settings.theme, fontScale: settings.fontScale })
+  }
+
+  async loadDeck(): Promise<DeckSnapshot> {
+    try {
+      const res = await fetch('/api/deck', { headers: this.headers(), signal: AbortSignal.timeout(8000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const deck = await res.json() as DeckSnapshot
+      this.online = true
+      write(REMOTE_DECK_CACHE, deck)
+      return deck
+    } catch {
+      this.online = false
+      const cached = read<DeckSnapshot | null>(REMOTE_DECK_CACHE, null)
+      if (cached?.files?.length) return { ...cached, deckDirLabel: '离线缓存（连上电脑自动同步）' }
+      return this.fallback.loadDeck()
+    }
+  }
+
+  async loadProgress(): Promise<ProgressStore> {
+    const localCached = await this.fallback.loadProgress()
+    const devicePrefs = this.readDevicePrefs()
+    try {
+      const res = await fetch('/api/progress', { headers: this.headers(), signal: AbortSignal.timeout(8000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json() as { progress: ProgressStore | null }
+      this.online = true
+      const remote = data.progress ? normalizeProgress(data.progress) : createDefaultProgressStore()
+      const hasLocalActivity = Object.keys(localCached.cards).length > 0 || (localCached.qaBank?.length ?? 0) > 0
+      const merged = hasLocalActivity ? mergeProgressStores(remote, localCached) : remote
+      const withDevicePrefs: ProgressStore = {
+        ...merged,
+        settings: { ...merged.settings, ...devicePrefs }
+      }
+      write(PROGRESS, withDevicePrefs)
+      // If mobile accumulated offline reviews, immediately push merged state back to PC
+      if (hasLocalActivity && merged.updatedAt > remote.updatedAt) {
+        void fetch('/api/progress', { method: 'PUT', headers: this.headers(), body: JSON.stringify(merged) }).catch(() => {})
+      }
+      return withDevicePrefs
+    } catch {
+      this.online = false
+      return { ...localCached, settings: { ...localCached.settings, ...devicePrefs } }
+    }
+  }
+
+  async saveProgress(store: ProgressStore): Promise<void> {
+    this.saveDevicePrefs(store.settings)
+    write(PROGRESS, store)
+    try {
+      const res = await fetch('/api/progress', {
+        method: 'PUT',
+        headers: this.headers(),
+        body: JSON.stringify(store),
+        signal: AbortSignal.timeout(8000)
+      })
+      this.online = res.ok
+    } catch {
+      this.online = false
+    }
+  }
+
+  async pickDeckDirectory() { return null }
+  async pickXiaolinDirectory() { return null }
+  async syncXiaolinRepo() { return { ok: false, message: '请在电脑端 CardDrill 中同步小林 CS-Base 仓库' } }
+  async readXiaolinFile(_relativePath: string): Promise<string> { throw new Error('请在电脑端读取本地章节') }
+
+  async saveMarkdownFile(relativePath: string, content: string): Promise<void> {
+    const path = safePath(relativePath)
+    const res = await fetch('/api/markdown', {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({ relativePath: path, content })
+    })
+    if (!res.ok) throw new Error('未能写入电脑端题库，请确认电脑联动服务正在运行')
+    this.online = true
+  }
+
+  async saveSkill(skillId: SkillId, content: string): Promise<void> {
+    if (!skillIds.includes(skillId)) throw new Error('未知 Skill')
+    const res = await fetch('/api/skill', {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({ skillId, content })
+    })
+    if (!res.ok) throw new Error('未能保存 Skill 到电脑端')
+    this.online = true
+  }
+
+  async checkCliStatus(): Promise<CliAvailability> {
+    try {
+      const res = await fetch('/api/info', { headers: this.headers(), signal: AbortSignal.timeout(5000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      this.online = true
+      return { gemini: Boolean(data.gemini), codex: Boolean(data.codex), mode: 'lan-bridge' }
+    } catch {
+      this.online = false
+      return { gemini: false, codex: false, mode: 'lan-bridge' }
+    }
+  }
+
+  async runCliPrompt(
+    provider: CliProvider,
+    prompt: string,
+    timeoutMs = 45000,
+    options?: { audioBase64?: string; model?: string; thinking?: ThinkingEffort }
+  ) {
+    try {
+      const res = await fetch('/api/cli/run', {
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify({
+          provider,
+          prompt,
+          timeoutMs,
+          audioBase64: options?.audioBase64,
+          model: options?.model,
+          thinking: options?.thinking
+        }),
+        signal: AbortSignal.timeout(timeoutMs + 8000)
+      })
+      const result = await res.json()
+      this.online = res.status !== 401
+      return { ok: res.ok && result.ok === true, raw: typeof result.raw === 'string' ? result.raw : '', error: result.error }
+    } catch {
+      this.online = false
+      return { ok: false, raw: '', error: '未能连接电脑端联动服务：请先双击电脑桌面的「启动 CardDrill 手机联动」并确认在同一局域网。' }
+    }
+  }
+
+  async openExternalUrl(url: string) { window.open(safeUrl(url), '_blank', 'noopener,noreferrer') }
+}
+
 export function getPlatformBridge(): PlatformBridge {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? new TauriBridge() : new WebBridge()
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return new TauriBridge()
+  const token = captureUrlToken()
+  if (typeof window !== 'undefined' && (token || window.location.port === '5177')) {
+    return new RemoteBridge()
+  }
+  return new WebBridge()
 }

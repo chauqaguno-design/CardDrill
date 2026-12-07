@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CardDrill · 简卡 手机联动控制台</title>
+  <link rel="icon" href="/icon-192.png" />
+  <style>
+    :root {
+      --bg: #f6f8fb; --surface: #ffffff; --alt: #f1f4f9; --border: #e2e8f0;
+      --text: #334155; --strong: #0f172a; --muted: #64748b;
+      --primary: #2563eb; --primary-soft: rgba(37,99,235,0.1);
+      --ok: #16a34a; --ok-soft: rgba(22,163,74,0.12);
+      --warn: #d97706; --warn-soft: rgba(217,119,6,0.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c1017; --surface: #141a24; --alt: #1b2330; --border: #253042;
+        --text: #cbd5e1; --strong: #f8fafc; --muted: #8b9bb4;
+        --primary: #60a5fa; --primary-soft: rgba(96,165,250,0.14);
+        --ok: #4ade80; --ok-soft: rgba(74,222,128,0.14);
+        --warn: #fbbf24; --warn-soft: rgba(251,191,36,0.14);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      display: flex; justify-content: center; padding: 28px 18px 40px;
+    }
+    .wrap { width: min(940px, 100%); display: grid; gap: 18px; }
+    .head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { width: 38px; height: 38px; border-radius: 10px; }
+    .brand h1 { font-size: 20px; color: var(--strong); font-weight: 700; }
+    .brand p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, a.btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--strong);
+      font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none;
+    }
+    button:hover, a.btn:hover { border-color: var(--primary); color: var(--primary); }
+    button.primary, a.btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    button.primary:hover, a.btn.primary:hover { filter: brightness(1.06); color: #fff; }
+    .grid { display: grid; grid-template-columns: 330px 1fr; gap: 18px; }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card h2 { font-size: 15px; color: var(--strong); }
+    .qr-box {
+      background: #ffffff; border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+      display: grid; place-items: center; align-self: center;
+    }
+    .qr-box svg { width: 230px; height: 230px; display: block; }
+    .iface-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .iface-pill {
+      padding: 5px 10px; border-radius: 99px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--alt); color: var(--text); cursor: pointer;
+    }
+    .iface-pill.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+    .url-box {
+      background: var(--alt); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--strong);
+      word-break: break-all; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .url-box button { white-space: nowrap; flex-shrink: 0; }
+    .token-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .token-code { font-family: ui-monospace, Consolas, monospace; font-size: 18px; font-weight: 800; letter-spacing: 0.14em; color: var(--primary); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px;
+      font-size: 12px; font-weight: 600;
+    }
+    .badge.ok { background: var(--ok-soft); color: var(--ok); }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); }
+    .status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .stat-tile { background: var(--alt); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; }
+    .stat-tile span { display: block; font-size: 12px; color: var(--muted); }
+    .stat-tile b { display: block; margin-top: 4px; font-size: 14px; color: var(--strong); word-break: break-all; }
+    .steps { padding-left: 18px; display: grid; gap: 7px; font-size: 13.5px; line-height: 1.65; }
+    .tip {
+      background: var(--warn-soft); border-left: 3px solid var(--warn); border-radius: 0 9px 9px 0;
+      padding: 10px 13px; font-size: 12.5px; line-height: 1.65; color: var(--strong);
+    }
+    .client-list { display: grid; gap: 7px; }
+    .client-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--alt); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; font-size: 13px;
+    }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <div class="brand">
+        <img src="/icon-192.png" alt="CardDrill" />
+        <div>
+          <h1>CardDrill · 简卡 手机联动中心</h1>
+          <p id="subtitle">正在读取本机局域网地址与共享题库…</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="launch-desktop-btn" style="display:none">打开桌面端 CardDrill</button>
+        <a id="open-web-btn" class="btn primary" href="/" target="_blank">在电脑浏览器打开</a>
+      </div>
+    </header>
+
+    <section class="grid">
+      <article class="card">
+        <h2>1. 手机扫码即用（免注册 · 永久配对）</h2>
+        <div id="qr-box" class="qr-box"><span class="muted">生成二维码中…</span></div>
+        <div id="iface-list" class="iface-list"></div>
+        <div class="url-box">
+          <span id="pair-url">加载中…</span>
+          <button id="copy-btn" type="button">复制</button>
+        </div>
+        <div class="token-row">
+          <span>配对码：<span id="token-code" class="token-code">------</span></span>
+          <button id="reset-token-btn" type="button">重置配对码</button>
+        </div>
+      </article>
+
+      <div style="display:grid; gap:18px; align-content:start;">
+        <article class="card">
+          <h2>2. 联动状态（电脑 ↔ 手机实时双向同步）</h2>
+          <div class="status-grid">
+            <div class="stat-tile">
+              <span>本机 AI 考官 / 精讲引擎</span>
+              <b id="cli-status">检测中…</b>
+            </div>
+            <div class="stat-tile">
+              <span>共享题库与进度真源</span>
+              <b id="deck-dir">检测中…</b>
+            </div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong style="font-size:13.5px; color:var(--strong);">已连接的手机设备</strong>
+              <span class="badge ok"><i class="dot"></i> 服务运行中</span>
+            </div>
+            <div id="clients" class="client-list">
+              <div class="muted">等待手机扫码连接…（手机扫码后此处自动显示在线设备）</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>3. 安装到手机桌面（像原生 App 一样全屏打开）</h2>
+          <ol class="steps">
+            <li>用手机 <strong>相机 / 微信</strong> 扫描左侧二维码（微信里点右上角「在浏览器打开」）。</li>
+            <li><strong>iPhone (Safari)</strong>：点底部分享按钮 → <strong>添加到主屏幕</strong>；<strong>安卓 (Chrome/Edge)</strong>：点右上角菜单 → <strong>安装应用 / 添加到主屏幕</strong>。</li>
+            <li>以后每天只需双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong>，再点手机桌面「简卡」图标即可直接使用 <strong>AI 费曼精讲、问八股、语音判分</strong>，且刷题进度与电脑端实时互通！</li>
+          </ol>
+          <div class="tip">
+            <strong>扫码打不开？3 秒排查：</strong>① 确认手机和电脑连的是同一个 Wi-Fi（如果上方有多个网卡 IP，可点切换）；② 若在<strong>校园网</strong>下遇到 AP 隔离，直接用<strong>手机开热点给电脑连</strong>（刷新本页即切换热点 IP）；③ 若 Windows 防火墙拦截了 5177 端口，右键管理员运行 <code>scripts/allow-firewall-5177.bat</code> 一次放行即可。
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let state = null;
+    let selectedIdx = 0;
+
+    function renderSelected() {
+      if (!state || !state.urls.length) return;
+      const item = state.urls[selectedIdx] || state.urls[0];
+      document.getElementById('qr-box').innerHTML = item.qrSvg;
+      document.getElementById('pair-url').textContent = item.url;
+      document.getElementById('iface-list').innerHTML = state.urls.map((u, i) =>
+        `<button type="button" class="iface-pill ${i === selectedIdx ? 'active' : ''}" data-idx="${i}">${u.iface} (${u.ip})</button>`
+      ).join('');
+      document.querySelectorAll('.iface-pill').forEach(btn => {
+        btn.onclick = () => { selectedIdx = Number(btn.dataset.idx); renderSelected(); };
+      });
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/local-info');
+        const data = await res.json();
+        if (!data.ok) return;
+        const prevIp = state?.urls?.[selectedIdx]?.ip;
+        state = data;
+        if (prevIp) {
+          const found = data.urls.findIndex(u => u.ip === prevIp);
+          selectedIdx = found >= 0 ? found : 0;
+        }
+        document.getElementById('subtitle').textContent = `端口 ${data.port} 运行中 · 关闭终端窗口即停止手机连接`;
+        document.getElementById('token-code').textContent = data.token;
+        document.getElementById('deck-dir').textContent = data.deckDir;
+        document.getElementById('open-web-btn').href = data.localUrl;
+        const cliParts = [];
+        if (data.cli.gemini) cliParts.push('Gemini CLI ✓');
+        if (data.cli.codex) cliParts.push('Codex CLI ✓');
+        document.getElementById('cli-status').textContent = cliParts.length ? cliParts.join(' · ') : '未检测到本地 CLI（仍可离线刷题）';
+        const desktopBtn = document.getElementById('launch-desktop-btn');
+        desktopBtn.style.display = data.desktopExe ? 'inline-flex' : 'none';
+        renderSelected();
+
+        const box = document.getElementById('clients');
+        if (!data.clients.length) {
+          box.innerHTML = '<div class="muted">等待手机扫码连接…（手机扫码后此处自动显示在线设备）</div>';
+        } else {
+          box.innerHTML = data.clients.map(c => {
+            const sec = Math.max(0, Math.round((Date.now() - new Date(c.lastSeen).getTime()) / 1000));
+            const ago = sec < 60 ? `${sec} 秒前同步` : `${Math.floor(sec / 60)} 分钟前同步`;
+            return `<div class="client-item"><strong><i class="dot" style="margin-right:6px;"></i>${c.device} (${c.ip})</strong><span class="muted">${ago}</span></div>`;
+          }).join('');
+        }
+      } catch {}
+    }
+
+    document.getElementById('copy-btn').onclick = async () => {
+      const url = document.getElementById('pair-url').textContent;
+      try { await navigator.clipboard.writeText(url); document.getElementById('copy-btn').textContent = '已复制 ✓'; setTimeout(() => document.getElementById('copy-btn').textContent = '复制', 1600); } catch {}
+    };
+    document.getElementById('reset-token-btn').onclick = async () => {
+      if (!confirm('重置配对码后，已配对的手机需要重新扫码一次，确定继续？')) return;
+      await fetch('/api/local-reset-token', { method: 'POST' });
+      await refresh();
+    };
+    document.getElementById('launch-desktop-btn').onclick = async () => {
+      await fetch('/api/local-launch-desktop', { method: 'POST' });
+    };
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
