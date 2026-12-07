@@ -72,5 +72,15 @@ describe('LAN Mobile Companion Server', () => {
       body: JSON.stringify({ relativePath: '../escape.md', content: 'x' })
     })
     expect(bad.status).toBe(500)
+
+    // Tunnel-forwarded requests must NEVER bypass localhost-only console or token auth
+    const tunneledLocal = await fetch(`${base}/api/local-info`, {
+      headers: { 'Cf-Connecting-Ip': '1.2.3.4' }
+    })
+    expect(tunneledLocal.status).toBe(403)
+    const tunneledUnauth = await fetch(`${base}/api/deck`, {
+      headers: { 'Cf-Connecting-Ip': '1.2.3.4' }
+    })
+    expect(tunneledUnauth.status).toBe(401)
   })
 })

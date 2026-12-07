@@ -415,6 +415,31 @@ function isLoopback(addr = '') {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1'
 }
 
+/** True ONLY for direct local browser access on this PC (never via Cloudflare/reverse proxy tunnels). */
+function isDirectLocalhost(req) {
+  if (!isLoopback(req.socket.remoteAddress)) return false
+  if (req.headers['cf-connecting-ip'] || req.headers['cf-ray'] || req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']) return false
+  const host = String(req.headers.host || '').toLowerCase()
+  return host.startsWith('127.0.0.1') || host.startsWith('localhost') || host.startsWith('[::1]')
+}
+
+function findCloudflared() {
+  const candidates = process.platform === 'win32'
+    ? [
+        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'cloudflared', 'cloudflared.exe') : '',
+        path.join(os.homedir(), '.local', 'bin', 'cloudflared.exe'),
+      ]
+    : [path.join(os.homedir(), '.local', 'bin', 'cloudflared'), '/usr/local/bin/cloudflared', '/opt/homebrew/bin/cloudflared']
+  const found = candidates.find((p) => p && fs.existsSync(p))
+  if (found) return found
+  try {
+    const out = execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', ['cloudflared'], { encoding: 'utf8', windowsHide: true })
+      .split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    if (out[0]) return out[0]
+  } catch { /* not installed */ }
+  return null
+}
+
 function shortDeviceName(ua = '') {
   if (/iPhone/i.test(ua)) return 'iPhone'
   if (/iPad/i.test(ua)) return 'iPad'
@@ -456,17 +481,131 @@ export async function startMobileServer(opts = {}) {
   let token = getOrCreateToken(deckDir)
   const clients = new Map() // ip -> { ip, device, lastSeen }
   const desktopExe = findDesktopExe()
+  const authFailures = new Map() // ip -> { count, resetAt }
+
+  let tunnelProc = null
+  const tunnelState = {
+    available: Boolean(findCloudflared()),
+    active: false,
+    starting: false,
+    url: '',
+    pairUrl: '',
+    qrSvg: '',
+    error: '',
+  }
+
+  const stopTunnel = () => {
+    if (tunnelProc) {
+      try { tunnelProc.kill() } catch {}
+      tunnelProc = null
+    }
+    tunnelState.active = false
+    tunnelState.starting = false
+    tunnelState.url = ''
+    tunnelState.pairUrl = ''
+    tunnelState.qrSvg = ''
+  }
+
+  const startTunnel = async () => {
+    const bin = findCloudflared()
+    tunnelState.available = Boolean(bin)
+    if (!bin) {
+      tunnelState.error = '本机未找到 cloudflared，请先安装 cloudflared.exe'
+      return { ok: false, error: tunnelState.error }
+    }
+    if (tunnelState.active && tunnelState.url) return { ok: true, url: tunnelState.url }
+    if (tunnelState.starting) return { ok: true, starting: true }
+    stopTunnel()
+    tunnelState.starting = true
+    tunnelState.error = ''
+    return new Promise((resolve) => {
+      const targetPort = server.address()?.port || port
+      const child = spawn(bin, ['tunnel', '--url', `http://127.0.0.1:${targetPort}`, '--no-autoupdate', '--protocol', 'http2'], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      tunnelProc = child
+      let resolved = false
+      const settle = (res) => { if (!resolved) { resolved = true; clearTimeout(tm); resolve(res) } }
+      const tm = setTimeout(() => {
+        if (!tunnelState.url) {
+          tunnelState.starting = false
+          tunnelState.error = '远程穿透启动超时，请检查本机外网连接后重试'
+          stopTunnel()
+          settle({ ok: false, error: tunnelState.error })
+        }
+      }, 22000)
+      const onChunk = async (buf) => {
+        const txt = buf.toString('utf8')
+        const m = txt.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i)
+        if (m && !tunnelState.url) {
+          tunnelState.url = m[0]
+          tunnelState.pairUrl = `${m[0]}/?token=${token}`
+          tunnelState.qrSvg = await QRCode.toString(tunnelState.pairUrl, { type: 'svg', margin: 2, width: 220, color: { dark: '#0f172a', light: '#ffffff' } })
+          tunnelState.active = true
+          tunnelState.starting = false
+          tunnelState.error = ''
+          settle({ ok: true, url: tunnelState.url, pairUrl: tunnelState.pairUrl })
+        }
+      }
+      child.stdout?.on('data', onChunk)
+      child.stderr?.on('data', onChunk)
+      child.on('error', (err) => {
+        tunnelState.error = `启动穿透失败：${err.message}`
+        stopTunnel()
+        settle({ ok: false, error: tunnelState.error })
+      })
+      child.on('exit', () => {
+        if (tunnelProc === child) {
+          tunnelProc = null
+          tunnelState.active = false
+          tunnelState.starting = false
+          if (!resolved) {
+            tunnelState.error = '远程穿透进程意外退出，请重试'
+            settle({ ok: false, error: tunnelState.error })
+          }
+        }
+      })
+    })
+  }
+
+  const refreshTunnelPairUrl = async () => {
+    if (!tunnelState.url) return
+    tunnelState.pairUrl = `${tunnelState.url}/?token=${token}`
+    tunnelState.qrSvg = await QRCode.toString(tunnelState.pairUrl, { type: 'svg', margin: 2, width: 220, color: { dark: '#0f172a', light: '#ffffff' } })
+  }
+
+  const clientIp = (req) => {
+    const cf = String(req.headers['cf-connecting-ip'] || '').trim()
+    if (cf) return cf
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    if (xff) return xff
+    return (req.socket.remoteAddress || '').replace(/^::ffff:/, '')
+  }
 
   const recordClient = (req) => {
-    const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '')
+    if (isDirectLocalhost(req)) return
+    const ip = clientIp(req)
     if (!ip || ip === '127.0.0.1' || ip === '::1') return
-    clients.set(ip, { ip, device: shortDeviceName(req.headers['user-agent']), lastSeen: new Date().toISOString() })
+    const viaTunnel = Boolean(req.headers['cf-connecting-ip'] || req.headers['cf-ray'])
+    const label = shortDeviceName(req.headers['user-agent']) + (viaTunnel ? ' · 远程穿透' : '')
+    clients.set(ip, { ip, device: label, lastSeen: new Date().toISOString() })
   }
 
   const checkToken = (req, url) => {
-    if (isLoopback(req.socket.remoteAddress)) return true
+    if (isDirectLocalhost(req)) return true
+    const ip = clientIp(req)
+    const nowMs = Date.now()
+    const fail = authFailures.get(ip)
+    if (fail && fail.resetAt > nowMs && fail.count >= 15) return false
     const provided = String(req.headers['x-carddrill-token'] || url.searchParams.get('token') || '').trim()
-    return provided === token
+    if (provided === token) {
+      authFailures.delete(ip)
+      return true
+    }
+    const next = (!fail || fail.resetAt <= nowMs) ? { count: 1, resetAt: nowMs + 60_000 } : { count: fail.count + 1, resetAt: fail.resetAt }
+    authFailures.set(ip, next)
+    return false
   }
 
   const server = http.createServer(async (req, res) => {
@@ -495,15 +634,22 @@ export async function startMobileServer(opts = {}) {
 
       // 1. Public health check
       if (pathname === '/api/health' && req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, app: 'CardDrill', version: '0.6.2', port })
+        return sendJson(res, 200, { ok: true, app: 'CardDrill', version: '0.7.0', port })
       }
 
-      // 2. Local-only QR pairing console endpoints
+      // 2. Local-only QR pairing console endpoints (strictly blocked over remote tunnel!)
+      if (pathname === '/connect.html' && !isDirectLocalhost(req)) {
+        res.statusCode = 403
+        res.end('Forbidden: Console is localhost-only')
+        return
+      }
+
       if (pathname === '/api/local-info' && req.method === 'GET') {
-        if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
+        if (!isDirectLocalhost(req)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
         const [agy, codex] = await Promise.all([probeCli('agy'), probeCli('codex')])
         const addrs = listLanAddresses()
         const apkPath = findBuiltApk()
+        tunnelState.available = Boolean(findCloudflared())
         const urls = await Promise.all(addrs.map(async (a) => {
           const pairUrl = `http://${a.ip}:${port}/?token=${token}`
           const apkUrl = `http://${a.ip}:${port}/download/CardDrill.apk`
@@ -520,21 +666,35 @@ export async function startMobileServer(opts = {}) {
           desktopExe,
           hasApk: Boolean(apkPath),
           cli: { agy, codex },
+          tunnel: { ...tunnelState },
           urls,
           localUrl: `http://127.0.0.1:${port}/`,
           clients: activeClients,
         })
       }
 
+      if (pathname === '/api/local-tunnel-start' && req.method === 'POST') {
+        if (!isDirectLocalhost(req)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
+        const r = await startTunnel()
+        return sendJson(res, r.ok ? 200 : 500, { ...r, tunnel: { ...tunnelState } })
+      }
+
+      if (pathname === '/api/local-tunnel-stop' && req.method === 'POST') {
+        if (!isDirectLocalhost(req)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
+        stopTunnel()
+        return sendJson(res, 200, { ok: true, tunnel: { ...tunnelState } })
+      }
+
       if (pathname === '/api/local-reset-token' && req.method === 'POST') {
-        if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
+        if (!isDirectLocalhost(req)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
         token = rotateToken(deckDir)
         clients.clear()
+        await refreshTunnelPairUrl()
         return sendJson(res, 200, { ok: true, token })
       }
 
       if (pathname === '/api/local-launch-desktop' && req.method === 'POST') {
-        if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
+        if (!isDirectLocalhost(req)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
         if (!desktopExe) return sendJson(res, 404, { ok: false, error: '未检测到已安装的 CardDrill 桌面端' })
         const child = spawn(desktopExe, [], { detached: true, stdio: 'ignore', windowsHide: false })
         child.unref()
@@ -665,7 +825,9 @@ export async function startMobileServer(opts = {}) {
     server.listen(port, host, resolve)
   })
   const actualPort = server.address().port
-  return { server, port: actualPort, token, deckDir, close: () => new Promise((r) => server.close(() => r())) }
+  const cleanup = () => stopTunnel()
+  process.once('exit', cleanup)
+  return { server, port: actualPort, token, deckDir, startTunnel, stopTunnel, close: () => { stopTunnel(); return new Promise((r) => server.close(() => r())) } }
 }
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)

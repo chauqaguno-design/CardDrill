@@ -1,6 +1,6 @@
 {
   "name": "carddrill",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "CardDrill (简卡) — 轻量级本地个人面试刷题多端工作台（八股基础 · LeetCode 算法 · 项目深挖 + Antigravity agy / Codex CLI）",

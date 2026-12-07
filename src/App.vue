@@ -45,10 +45,56 @@ function onVisible() {
   }
 }
 let removeBackListener: (() => void) | null = null
+let baseViewportHeight = 0
+let kbBlurTimer: ReturnType<typeof setTimeout> | undefined
+
+function isEditableEl(el: EventTarget | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false
+  return el.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]),textarea,select,[contenteditable="true"]')
+}
+function syncKeyboardClass(forceInputFocused?: boolean) {
+  if (typeof window === 'undefined' || window.innerWidth > 900) {
+    document.body.classList.remove('keyboard-open')
+    return
+  }
+  const vv = window.visualViewport
+  const shrunk = vv ? (baseViewportHeight - vv.height > 120) : false
+  const focused = forceInputFocused ?? isEditableEl(document.activeElement)
+  document.body.classList.toggle('keyboard-open', focused || shrunk)
+}
+function onFocusIn(e: FocusEvent) {
+  if (kbBlurTimer) { clearTimeout(kbBlurTimer); kbBlurTimer = undefined }
+  if (!isEditableEl(e.target)) return
+  syncKeyboardClass(true)
+  if (window.innerWidth <= 900) {
+    const target = e.target
+    setTimeout(() => {
+      try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }) } catch {}
+    }, 180)
+  }
+}
+function onFocusOut() {
+  if (kbBlurTimer) clearTimeout(kbBlurTimer)
+  kbBlurTimer = setTimeout(() => syncKeyboardClass(false), 120)
+}
+function onViewportResize() {
+  if (window.innerWidth > 900) {
+    document.body.classList.remove('keyboard-open')
+    return
+  }
+  const h = window.visualViewport?.height ?? window.innerHeight
+  if (h > baseViewportHeight) baseViewportHeight = h
+  syncKeyboardClass()
+}
+
 onMounted(() => {
   void d.boot()
+  baseViewportHeight = window.visualViewport?.height ?? window.innerHeight
   window.addEventListener('keydown', key)
   document.addEventListener('visibilitychange', onVisible)
+  document.addEventListener('focusin', onFocusIn)
+  document.addEventListener('focusout', onFocusOut)
+  window.visualViewport?.addEventListener('resize', onViewportResize)
   if (isNativeCapacitor()) {
     void import('@capacitor/app').then(({ App: CapApp }) => {
       void CapApp.addListener('backButton', ({ canGoBack }) => {
@@ -65,12 +111,17 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', key)
   document.removeEventListener('visibilitychange', onVisible)
+  document.removeEventListener('focusin', onFocusIn)
+  document.removeEventListener('focusout', onFocusOut)
+  window.visualViewport?.removeEventListener('resize', onViewportResize)
+  if (kbBlurTimer) clearTimeout(kbBlurTimer)
+  document.body.classList.remove('keyboard-open')
   removeBackListener?.()
 })
 </script>
 
 <template>
-  <div id="card-drill" class="app-shell" :data-theme="d.store.settings.theme" :style="{ fontSize: (14 * d.store.settings.fontScale / 100) + 'px' }">
+  <div id="card-drill" class="app-shell" :data-theme="d.store.settings.theme" :style="{ '--font-scale': String(d.store.settings.fontScale / 100) }">
     <TopBar />
     <div :class="['workspace', { 'mobile-nav-open': d.mobileNavOpen, 'mobile-queue-open': d.mobileQueueOpen }]">
       <div v-if="d.mobileNavOpen || d.mobileQueueOpen" class="mobile-drawer-backdrop" @click="d.closeMobileOverlays()" />

@@ -128,8 +128,28 @@
       </article>
 
       <div style="display:grid; gap:18px; align-content:start;">
+        <article id="tunnel-card" class="card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <h2>2. 外出远程穿透（免热点 · 穿透校园网 · 5G 随时连宿舍电脑）</h2>
+            <div style="display:flex; gap:8px;">
+              <button id="tunnel-start-btn" class="primary" type="button">开启远程穿透</button>
+              <button id="tunnel-stop-btn" type="button" style="display:none">关闭穿透</button>
+            </div>
+          </div>
+          <p id="tunnel-desc" class="muted">宿舍电脑开着即可，手机在图书馆 / 地铁 / 校园网无需开热点、也不与手机代理冲突，加密 HTTPS 直连调用本机 Antigravity (agy)（仍受 6 位配对码保护）。</p>
+          <div id="tunnel-active-area" style="display:none; gap:16px; align-items:center; flex-wrap:wrap;">
+            <div id="tunnel-qr-box" class="qr-box" style="padding:10px;"></div>
+            <div style="flex:1; min-width:220px; display:grid; gap:8px;">
+              <span class="badge ok"><i class="dot"></i> 公网 HTTPS 穿透运行中（支持手机 5G / 校园网）</span>
+              <div class="url-box"><span id="tunnel-url">—</span><button id="tunnel-copy-btn" type="button">复制链接</button></div>
+              <p class="muted">打开安卓 App「简卡」点顶部 <strong>「连电脑」</strong>，粘贴上方链接即可随时远程同步进度与语音判分；如果用手机浏览器直接扫左侧二维码也可免安装使用。</p>
+            </div>
+          </div>
+          <p id="tunnel-err" class="muted" style="color:#dc2626; display:none;"></p>
+        </article>
+
         <article class="card">
-          <h2>2. 联动状态（电脑 ↔ 手机实时双向同步）</h2>
+          <h2>3. 联动状态（电脑 ↔ 手机实时双向同步）</h2>
           <div class="status-grid">
             <div class="stat-tile">
               <span>本机 AI 考官 / 精讲引擎</span>
@@ -152,7 +172,7 @@
         </article>
 
         <article id="apk-card" class="card" style="display:none">
-          <h2>3. 直接扫码下载安卓 App（CardDrill.apk · 局域网秒传）</h2>
+          <h2>4. 直接扫码下载安卓 App（CardDrill.apk · 局域网秒传）</h2>
           <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
             <div id="apk-qr-box" class="qr-box" style="padding:10px;"></div>
             <div style="flex:1; min-width:220px; display:grid; gap:8px;">
@@ -182,6 +202,7 @@
     let selectedIdx = 0;
     let lastQrUrl = '';
     let lastApkUrl = '';
+    let lastTunnelUrl = '';
 
     function renderSelected() {
       if (!state || !state.urls.length) return;
@@ -233,6 +254,31 @@
         desktopBtn.style.display = data.desktopExe ? 'inline-flex' : 'none';
         renderSelected();
 
+        const t = data.tunnel || {};
+        const startBtn = document.getElementById('tunnel-start-btn');
+        const stopBtn = document.getElementById('tunnel-stop-btn');
+        const tArea = document.getElementById('tunnel-active-area');
+        const tErr = document.getElementById('tunnel-err');
+        if (t.active && t.pairUrl) {
+          startBtn.style.display = 'none';
+          stopBtn.style.display = 'inline-flex';
+          tArea.style.display = 'flex';
+          if (t.pairUrl !== lastTunnelUrl) {
+            document.getElementById('tunnel-qr-box').innerHTML = t.qrSvg;
+            lastTunnelUrl = t.pairUrl;
+          }
+          document.getElementById('tunnel-url').textContent = t.pairUrl;
+        } else {
+          startBtn.style.display = 'inline-flex';
+          startBtn.disabled = Boolean(t.starting || !t.available);
+          startBtn.textContent = !t.available ? '未安装 cloudflared' : (t.starting ? '建立加密隧道中…' : '开启远程穿透');
+          stopBtn.style.display = 'none';
+          tArea.style.display = 'none';
+          lastTunnelUrl = '';
+        }
+        if (t.error) { tErr.style.display = 'block'; tErr.textContent = t.error; }
+        else { tErr.style.display = 'none'; }
+
         const box = document.getElementById('clients');
         if (!data.clients.length) {
           box.innerHTML = '<div class="muted">等待手机扫码连接…（手机扫码后此处自动显示在线设备）</div>';
@@ -249,6 +295,20 @@
     document.getElementById('copy-btn').onclick = async () => {
       const url = document.getElementById('pair-url').textContent;
       try { await navigator.clipboard.writeText(url); document.getElementById('copy-btn').textContent = '已复制 ✓'; setTimeout(() => document.getElementById('copy-btn').textContent = '复制', 1600); } catch {}
+    };
+    document.getElementById('tunnel-copy-btn').onclick = async () => {
+      const url = document.getElementById('tunnel-url').textContent;
+      try { await navigator.clipboard.writeText(url); document.getElementById('tunnel-copy-btn').textContent = '已复制 ✓'; setTimeout(() => document.getElementById('tunnel-copy-btn').textContent = '复制链接', 1600); } catch {}
+    };
+    document.getElementById('tunnel-start-btn').onclick = async () => {
+      const btn = document.getElementById('tunnel-start-btn');
+      btn.disabled = true; btn.textContent = '建立加密隧道中…';
+      await fetch('/api/local-tunnel-start', { method: 'POST' });
+      await refresh();
+    };
+    document.getElementById('tunnel-stop-btn').onclick = async () => {
+      await fetch('/api/local-tunnel-stop', { method: 'POST' });
+      await refresh();
     };
     document.getElementById('reset-token-btn').onclick = async () => {
       if (!confirm('重置配对码后，已配对的手机需要重新扫码一次，确定继续？')) return;

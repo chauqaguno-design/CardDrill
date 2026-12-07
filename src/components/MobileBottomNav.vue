@@ -74,24 +74,24 @@ const moreViews: { id: View; icon: IconName; label: string; badge?: () => number
   <!-- Mobile Fixed Bottom Navigation Bar (only visible <= 900px) -->
   <nav class="mobile-bottom-nav" aria-label="手机底部导航" data-testid="mobile-bottom-nav">
     <button :class="['mb-tab', { active: d.view === 'plan' }]" @click="d.selectView('plan')">
-      <Icon name="calendar" :size="19" />
-      <span>今日计划</span>
+      <Icon name="calendar" :size="20" />
+      <span>计划</span>
     </button>
     <button :class="['mb-tab', { active: inReview }]" @click="d.selectView('review')">
-      <Icon name="cards" :size="19" />
-      <span>背卡片</span>
+      <Icon name="cards" :size="20" />
+      <span>背卡</span>
     </button>
     <button :class="['mb-tab', { active: d.qaOpen }]" @click="d.openQaDrawer()">
-      <Icon name="message" :size="19" />
+      <Icon name="message" :size="20" />
       <span>问八股</span>
     </button>
     <button :class="['mb-tab', { active: d.view === 'qa' }]" @click="d.selectView('qa')">
-      <Icon name="book-open" :size="19" />
+      <Icon name="book-open" :size="20" />
       <span>问题库</span>
       <i v-if="d.qaBank.length" class="mb-badge">{{ d.qaBank.length }}</i>
     </button>
     <button :class="['mb-tab', { active: d.mobileMoreOpen }]" @click="d.mobileMoreOpen = !d.mobileMoreOpen">
-      <Icon name="more" :size="19" />
+      <Icon name="more" :size="20" />
       <span>更多</span>
     </button>
   </nav>

@@ -76,11 +76,11 @@ function handleDisconnect() {
 
         <div class="connect-form">
           <label class="field-label">
-            <span>电脑联动地址（支持直接粘贴完整扫码链接或仅填 IP）</span>
+            <span>电脑地址（支持局域网 IP 或外出 5G 远程穿透 HTTPS 链接）</span>
             <input
               :value="urlInput"
               data-testid="connect-url-input"
-              placeholder="例如 192.168.192.69 或 http://192.168.192.69:5177/?token=984571"
+              placeholder="例如 https://xxx.trycloudflare.com/?token=984571 或 192.168.x.x"
               @input="onUrlInput(($event.target as HTMLInputElement).value)"
             />
           </label>
@@ -105,7 +105,7 @@ function handleDisconnect() {
         <p v-if="statusMsg" :class="statusOk ? 'notice' : 'error-message'" data-testid="connect-status-msg">{{ statusMsg }}</p>
 
         <small class="muted connect-hint">
-          提示：先双击电脑桌面「启动 CardDrill 手机联动」；若校园网阻断互访，用手机开热点给电脑连即可 1 秒连上。
+          💡 <strong>外出 / 校园网免热点：</strong>在宿舍电脑的联动控制台点击「开启外出远程穿透」，粘贴生成的 <code>https://*.trycloudflare.com</code> 链接即可 5G 随时连回电脑调用 agy！平时纯刷题直接离线用即可（已内置 288 题）。
         </small>
       </section>
     </div>

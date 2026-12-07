@@ -14,6 +14,8 @@ const rawScore = computed(() => d.marks.reduce((sum, m) => sum + (m === 'hit' ? 
 const isStarred = computed(() => card.value ? Boolean(d.store.cards[card.value.id]?.starred) : false)
 const noteDraft = ref('')
 const noteOpen = ref(false)
+const linksOpenMobile = ref(false)
+const totalLinkCount = computed(() => links.value.prereqs.length + links.value.related.length + Math.min(6, links.value.dependents.length))
 
 // Voice recording state (16kHz mono .wav directly accepted by gemini CLI)
 const recording = ref(false)
@@ -144,6 +146,7 @@ watch(() => card.value?.id, () => {
   const existingNote = card.value ? (d.store.cards[card.value.id]?.note ?? '') : ''
   noteDraft.value = existingNote
   noteOpen.value = Boolean(existingNote)
+  linksOpenMobile.value = false
 }, { immediate: true })
 
 function handleKey(e: KeyboardEvent) {
@@ -177,7 +180,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
 
 <template>
   <section class="review-stage">
-    <div v-if="card" class="review-inner" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
+    <div v-if="card" :class="['review-inner', { 'is-revealed': d.showRubric }]" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
       <!-- 移动端顶部 3px 极简进度细条 -->
       <div class="mobile-thin-progress" aria-hidden="true">
         <div :style="{ width: (Math.max(1, d.currentIndex + 1) / Math.max(1, d.roundCards.length) * 100) + '%' }" />
@@ -208,6 +211,23 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         <button class="subtle-button" @click="d.view === 'mock' ? d.finishMock() : d.startRound(d.roundPreset)">结束/重置</button>
       </div>
 
+      <!-- 移动端极简卡片顶栏（仅 <= 900px 展示，告别 8 个胶囊堆叠） -->
+      <div class="mobile-card-meta">
+        <button class="mobile-card-cat" @click="d.selectGroup(card.pillar, card.category)">
+          <span>{{ card.category }}</span>
+          <template v-if="card.chain"><span class="crumb-sep">·</span><span>{{ card.chain }}</span></template>
+        </button>
+        <div class="mobile-card-icons">
+          <span v-if="card.freq >= 2" class="pill hot">高频</span>
+          <button :class="['mobile-icon-chip', { selected: isStarred }]" :aria-label="isStarred ? '取消收藏' : '收藏重点'" @click="d.toggleStar(card)">
+            <Icon name="star" :size="16" />
+          </button>
+          <button :class="['mobile-icon-chip', { selected: noteOpen || Boolean(noteDraft) }]" aria-label="我的口诀" @click="noteOpen = !noteOpen">
+            <Icon name="note" :size="16" />
+          </button>
+        </div>
+      </div>
+
       <div class="breadcrumb">
         <span :class="['pill', 'pillar-' + card.pillar]">{{ pillarLabels[card.pillar] }}</span>
         <span class="crumb-sep">›</span>
@@ -215,7 +235,9 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         <template v-if="card.chain"><span class="crumb-sep">›</span> <span class="crumb-chain">{{ card.chain }}</span></template>
       </div>
 
-      <h1 class="question-title">{{ card.title }}</h1>
+      <div class="question-hero">
+        <h1 class="question-title">{{ card.title }}</h1>
+      </div>
 
       <div class="tag-row">
         <span class="pill mono">{{ card.id }}</span>
@@ -455,7 +477,10 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
           </div>
         </template>
         <div v-else class="rubric-hidden" data-testid="rubric-hidden">
-          <p class="muted">{{ d.aiMode ? '请先在上方独立口述/打字作答，点击「CLI 判分」后自动展开得分点；或答完后手动展开核对。' : '请先独立回忆或口述回答，答完后再展开核对得分点，避免提前剧透。' }}</p>
+          <p class="muted">{{ d.aiMode ? '请先在上方独立口述/打字作答，点击「CLI 判分」后自动展开得分点；或答完后手动展开核对。' : '先自己独立回忆 30 秒，或点下方「口述」语音作答，答完再展开核对得分点。' }}</p>
+          <button v-if="!d.aiMode" class="text-button mobile-type-ai-link" @click="d.aiMode = true">
+            改用打字让 AI 考官判分 →
+          </button>
           <div class="inline-actions">
             <button @click="d.skip">跳过</button>
             <button v-if="!d.tutorOpen" :disabled="d.tutorLoading" @click="d.runTutor()">
@@ -484,7 +509,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         <ul v-else><li v-for="p in d.judge.followUp.suggestedPoints" :key="p">{{ p }}</li></ul>
       </article>
 
-      <article class="panel full-answer">
+      <article class="panel full-answer mobile-after-reveal">
         <button class="answer-toggle" :aria-expanded="d.showAnswer" @click="d.showAnswer = !d.showAnswer">
           <Icon :name="d.showAnswer ? 'chevron-down' : 'chevron-right'" :size="15" />
           完整答案
@@ -493,12 +518,13 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
         <div v-if="d.showAnswer" class="markdown" v-html="answerHtml" />
       </article>
 
-      <!-- 知识脉络：前置先修 + 跨领域/同域串联跳转 + 后续进阶 -->
-      <article v-if="hasLinks" class="panel knowledge-links" data-testid="knowledge-links">
-        <div class="panel-heading">
+      <!-- 知识脉络：前置先修 + 跨领域/同域串联跳转 + 后续进阶（移动端默认折叠为一行） -->
+      <article v-if="hasLinks" :class="['panel', 'knowledge-links', 'mobile-after-reveal', { 'mobile-links-open': linksOpenMobile }]" data-testid="knowledge-links">
+        <button class="panel-heading links-accordion-head" :aria-expanded="linksOpenMobile" @click="linksOpenMobile = !linksOpenMobile">
           <strong><Icon name="link" :size="15" /> 知识脉络 · 串联跳转</strong>
-          <span class="muted">点击任意关联题可直达学习，顶部可一键返回本题</span>
-        </div>
+          <span class="muted desktop-only-hint">点击任意关联题可直达学习，顶部可一键返回本题</span>
+          <span class="mobile-links-summary">{{ totalLinkCount }} 条关联 <Icon :name="linksOpenMobile ? 'chevron-down' : 'chevron-right'" :size="14" /></span>
+        </button>
         <div class="links-body">
           <div v-if="links.prereqs.length" class="link-group">
             <span class="link-group-label">前置先修</span>
