@@ -375,7 +375,7 @@ fn parse_agy_stream_output(raw: &str) -> Result<String> {
     }
     Ok(raw.trim().to_string())
 }
-fn resolve_agy_model_and_effort(model: Option<&str>, thinking: Option<&str>) -> (Option<String>, Option<&'static str>) {
+fn resolve_agy_model_and_effort(model: Option<&str>, thinking: Option<&'static str>) -> (Option<String>, Option<&'static str>) {
     let eff = thinking.map(|t| if t == "off" { "low" } else { t });
     let Some(raw) = model else {
         let bare_eff = eff.map(|e| if e == "max" { "xhigh" } else { e });

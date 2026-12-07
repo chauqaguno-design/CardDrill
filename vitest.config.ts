@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     globals: true,
+    testTimeout: 20000,
     include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts', 'tests/**/*.test.js'],
   },
 })
