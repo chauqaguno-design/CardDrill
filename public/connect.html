@@ -228,7 +228,6 @@
         const cliParts = [];
         if (data.cli.agy) cliParts.push('Antigravity CLI (agy) ✓');
         if (data.cli.codex) cliParts.push('Codex CLI ✓');
-        if (data.cli.gemini) cliParts.push('Gemini CLI ✓');
         document.getElementById('cli-status').textContent = cliParts.length ? cliParts.join(' · ') : '未检测到本地 CLI（仍可离线刷题）';
         const desktopBtn = document.getElementById('launch-desktop-btn');
         desktopBtn.style.display = data.desktopExe ? 'inline-flex' : 'none';

@@ -391,7 +391,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
             <audio class="voice-audio" controls :src="d.recordedAudio.blobUrl" />
             <button class="text-button" @click="d.clearRecordedAudio()">清除录音</button>
           </div>
-          <small v-else class="muted">{{ supportsDirectMic ? 'App 内直接录音生成 WAV 并自动发送给 AI（agy / gemini）判分，自动回填逐字稿' : '提示：安装安卓 CardDrill.apk 即可在 App 内一键直接录音并自动发送' }}</small>
+          <small v-else class="muted">{{ supportsDirectMic ? 'App 内直接录音生成 WAV 并自动发送给 Antigravity (agy) 判分，自动回填逐字稿' : '提示：安装安卓 CardDrill.apk 即可在 App 内一键直接录音并自动发送' }}</small>
         </div>
         <p v-if="recordError" role="alert" class="error-message">{{ recordError }}</p>
 

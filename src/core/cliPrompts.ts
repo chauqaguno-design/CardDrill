@@ -18,17 +18,15 @@ export function buildProjectFromResumePrompt(skillText: string, projectName: str
 }
 export function formatCliError(rawError: string, provider: CliProvider): string {
   const msg = rawError.trim()
-  if (/Please set an Auth method|code["':\s]+41|GEMINI_API_KEY|UNAUTHENTICATED|authentication required|not logged in/i.test(msg)) {
-    if (provider === 'agy') return '已检测到 Antigravity CLI (agy)，但尚未登录：请在终端运行一次 `agy` 完成 Google 账号登录后再试。'
-    return provider === 'gemini'
-      ? '已检测到 gemini CLI，但尚未完成登录鉴权：请在终端运行一次 `gemini` 完成 Google 账号登录（或切换为 Antigravity CLI `agy`）。'
-      : '已检测到 codex CLI，但尚未完成登录鉴权：请在终端运行一次 `codex` 完成登录后再试。'
+  if (/Please set an Auth method|code["':\s]+41|UNAUTHENTICATED|authentication required|not logged in/i.test(msg)) {
+    return provider === 'agy'
+      ? '已检测到 Antigravity CLI (agy)，但尚未登录：请在终端运行一次 `agy` 完成 Google 账号登录后再试。'
+      : '已检测到 Codex CLI，但尚未完成登录鉴权：请在终端运行一次 `codex` 完成登录后再试。'
   }
   if (/未找到可执行|ENOENT|not recognized/i.test(msg)) {
-    if (provider === 'agy') return '未找到 Antigravity CLI (agy)：请在 PowerShell 执行 `irm https://antigravity.google/cli/install.ps1 | iex` 安装并运行一次 `agy` 登录，或继续离线手动刷题。'
-    return provider === 'gemini'
-      ? '未找到 gemini CLI：推荐改用 Antigravity CLI (`agy`)，或继续离线手动刷题。'
-      : '未找到 codex CLI：请先执行 `npm i -g @openai/codex` 并登录，或切换为 Antigravity CLI (`agy`)。'
+    return provider === 'agy'
+      ? '未找到 Antigravity CLI (agy)：请在 PowerShell 执行 `irm https://antigravity.google/cli/install.ps1 | iex` 安装并运行一次 `agy` 登录，或继续离线手动刷题。'
+      : '未找到 Codex CLI：请先执行 `npm i -g @openai/codex` 并登录，或切换为 Antigravity CLI (`agy`)。'
   }
   if (/超时|timed out/i.test(msg)) {
     return `${provider} CLI 响应超时，请检查网络连接或代理设置后重试。`

@@ -2,8 +2,7 @@ import type { CardPillar, CliProvider, MasteryStatus, RoundPreset, StuckTag, Ski
 
 export const providerLabels: Record<CliProvider, string> = {
   agy: 'Antigravity (agy)',
-  codex: 'Codex CLI',
-  gemini: 'Gemini CLI (旧)'
+  codex: 'Codex CLI'
 }
 
 export const pillarLabels: Record<CardPillar, string> = { bagu: '八股基础', leetcode: '算法 LeetCode', project: '项目深挖' }
@@ -31,27 +30,20 @@ export const stageLabels = { learn: '新学', review: '复习', consolidate: '�
 export const modelPresets: Record<CliProvider, ReadonlyArray<{ id: string; label: string }>> = {
   agy: [
     { id: '', label: '自动（跟随 agy 默认模型）' },
-    { id: 'Gemini 4 Hydrogen', label: 'Gemini 4 Hydrogen · 极速轻量（日常判分/快问）' },
-    { id: 'Gemini 4 Neon', label: 'Gemini 4 Neon · 均衡主力（AI 精讲/深度问答）' },
-    { id: 'Gemini 4 Carbon', label: 'Gemini 4 Carbon · 最高深度推理' },
-    { id: 'Orchestrator (Neon)', label: 'Orchestrator (Neon) · 规划+执行协同' },
-    { id: 'Orchestrator (Carbon)', label: 'Orchestrator (Carbon) · 深度协同' },
-    { id: 'Claude Sonnet 5.5', label: 'Claude Sonnet 5.5 (thinking)' },
-    { id: 'Claude Opus 5.5', label: 'Claude Opus 5.5 (thinking)' }
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen · 极速轻量（日常判分/快问）' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon · 均衡主力（AI 精讲/深度问答）' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon · 最高深度推理' },
+    { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon) · 规划+执行协同' },
+    { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon) · 深度协同' },
+    { id: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon) · 轻量协同' },
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' }
   ],
   codex: [
     { id: '', label: '自动（跟随 CLI 默认）' },
     { id: 'gpt-5.4', label: 'gpt-5.4' },
     { id: 'gpt-5.3-codex', label: 'gpt-5.3-codex' },
     { id: 'o4-mini', label: 'o4-mini · 快速' }
-  ],
-  gemini: [
-    { id: '', label: '自动（跟随 CLI 默认 / auto）' },
-    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash · 最新 Flash' },
-    { id: 'gemini-3.5-flash', label: 'gemini-3.5-flash · 默认高速' },
-    { id: 'gemini-3.1-pro-preview', label: 'gemini-3.1-pro-preview · 深度推理' },
-    { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite · 超轻省流' },
-    { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro · 经典 Pro' }
   ]
 }
 export const thinkingLevels: { id: ThinkingEffort; label: string; short: string }[] = [
@@ -60,8 +52,7 @@ export const thinkingLevels: { id: ThinkingEffort; label: string; short: string 
   { id: 'medium', label: '中 medium（均衡速度与深度）', short: '中思考' },
   { id: 'high', label: '高 high（AI 精讲 / 架构深挖）', short: '高思考' },
   { id: 'xhigh', label: '极高 xhigh（复杂系统设计 / 深度推理）', short: '极高' },
-  { id: 'max', label: '极限 max（仅 agy 支持模型）', short: '极限 max' },
-  { id: 'off', label: '极速关闭（旧 Gemini 2.5 专用）', short: '极速' }
+  { id: 'max', label: '极限 max（仅 agy 支持模型）', short: '极限 max' }
 ]
 export function localDay(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')

@@ -65,7 +65,7 @@ function handleDisconnect() {
             <b>{{ d.remoteOnline ? '已连接电脑实时同步' : '当前为独立离线模式' }}</b>
             <p class="muted">
               {{ d.remoteOnline
-                ? `${d.remoteBaseUrl || '当前局域网服务'} · agy ${d.availability.agy ? '✓' : '未装'} · Codex ${d.availability.codex ? '✓' : '未装'}${d.availability.gemini ? ' · Gemini ✓' : ''}`
+                ? `${d.remoteBaseUrl || '当前局域网服务'} · Antigravity (agy) ${d.availability.agy ? '✓' : '未装'} · Codex ${d.availability.codex ? '✓' : '未装'}`
                 : '本机已内置全部 288 题与遗忘算法；连上电脑后可双向同步进度并调用电脑本机 Antigravity (agy) / Codex CLI。' }}
             </p>
           </div>

@@ -283,12 +283,9 @@ fn find_program(name: &str) -> Vec<PathBuf> {
 fn cli_command(provider: &str) -> Result<Command> {
     for path in find_program(provider) {
         if !cfg!(windows) || path.extension().and_then(|x| x.to_str()) == Some("exe") { return Ok(hidden_command(path)); }
+        if provider == "agy" { continue; }
         if let Some(parent) = path.parent() {
-            let candidates: &[&str] = if provider == "gemini" {
-                &["node_modules/@google/gemini-cli/dist/index.js", "node_modules/@google/gemini-cli/bundle/gemini.js"]
-            } else {
-                &["node_modules/@openai/codex/bin/codex.js"]
-            };
+            let candidates: &[&str] = &["node_modules/@openai/codex/bin/codex.js"];
             let js = candidates.iter().map(|entry| parent.join(entry)).find(|p| p.is_file());
             if let Some(js) = js {
                 let local_node = parent.join("node.exe");
@@ -308,7 +305,7 @@ fn cli_command(provider: &str) -> Result<Command> {
 }
 #[tauri::command]
 fn check_cli_status() -> Value {
-    json!({"agy":cli_command("agy").is_ok(),"gemini":cli_command("gemini").is_ok(),"codex":cli_command("codex").is_ok(),"mode":"tauri"})
+    json!({"agy":cli_command("agy").is_ok(),"codex":cli_command("codex").is_ok(),"mode":"tauri"})
 }
 struct TempDir(PathBuf);
 impl Drop for TempDir { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
@@ -378,10 +375,44 @@ fn parse_agy_stream_output(raw: &str) -> Result<String> {
     }
     Ok(raw.trim().to_string())
 }
+fn resolve_agy_model_and_effort(model: Option<&str>, thinking: Option<&str>) -> (Option<String>, Option<&'static str>) {
+    let eff = thinking.map(|t| if t == "off" { "low" } else { t });
+    let Some(raw) = model else {
+        let bare_eff = eff.map(|e| if e == "max" { "xhigh" } else { e });
+        return (None, bare_eff);
+    };
+    let lower = raw.trim().to_ascii_lowercase();
+    let family = match lower.as_str() {
+        "gemini 4 hydrogen" | "gemini-4-hydrogen" => Some(("gemini-4-hydrogen", true)),
+        "gemini 4 neon" | "gemini-4-neon" => Some(("gemini-4-neon", true)),
+        "gemini 4 carbon" | "gemini-4-carbon" => Some(("gemini-4-carbon", false)),
+        "claude sonnet 5.5" | "claude-sonnet-5-5" => Some(("claude-sonnet-5-5", false)),
+        "claude opus 5.5" | "claude-opus-5-5" => Some(("claude-opus-5-5", false)),
+        _ => None,
+    };
+    if let Some((base, has_xhigh)) = family {
+        let suffix = match eff.unwrap_or("medium") {
+            "low" => "low",
+            "medium" => "medium",
+            "high" => "high",
+            "xhigh" | "max" => if has_xhigh { "xhigh" } else { "high" },
+            _ => "medium",
+        };
+        return (Some(format!("{base}-{suffix}")), None);
+    }
+    let normalized = match lower.as_str() {
+        "orchestrator (neon)" => "gemini-pro-orchestrator-neon".to_string(),
+        "orchestrator (carbon)" => "gemini-pro-orchestrator".to_string(),
+        "orchestrator (argon)" => "gemini-pro-orchestrator-argon".to_string(),
+        _ => raw.trim().to_string(),
+    };
+    (Some(normalized), None)
+}
 fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&str>, model: Option<&str>, thinking: Option<&str>) -> Result<String> {
-    if !["agy","gemini","codex"].contains(&provider) || prompt.trim().is_empty() { return Err("无效 CLI 请求".into()); }
-    if audio_base64.is_some() && provider != "agy" && provider != "gemini" {
-        return Err("当前仅 Antigravity (agy) 与 Gemini CLI 支持直传语音录音，请切换引擎或改用文本作答".into());
+    let provider = if provider == "codex" { "codex" } else { "agy" };
+    if prompt.trim().is_empty() { return Err("无效 CLI 请求".into()); }
+    if audio_base64.is_some() && provider != "agy" {
+        return Err("当前仅 Antigravity (agy) 支持直传语音录音，请切换为 agy 或改用文本作答".into());
     }
     let clean_model = model.map(str::trim).filter(|m| valid_model(m));
     let clean_thinking = thinking.and_then(valid_thinking);
@@ -400,7 +431,7 @@ fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&
     };
     if provider == "agy" {
         let full_prompt = if has_audio {
-            format!("请先使用 read_file 读取当前工作目录的音频文件 answer.wav 作为候选人口述作答，再严格按以下 JSON 指令输出（仅输出 JSON，不要修改文件）：\n\n{prompt}")
+            format!("请先使用 view_file 工具听取当前工作目录的音频文件 answer.wav 作为候选人口述作答，不要修改任何文件或执行终端命令，再严格按以下 JSON 指令输出结果：\n\n{prompt}")
         } else {
             prompt.to_string()
         };
@@ -412,42 +443,10 @@ fn run_cli(provider: &str, prompt: &str, timeout_ms: u64, audio_base64: Option<&
     }
     let mut cmd = cli_command(provider)?;
     if provider == "agy" {
-        cmd.args(["--input-format", "stream-json", "--output-format", "stream-json"]);
-        if let Some(m) = clean_model { cmd.args(["--model", m]); }
-        let is_orchestrator = clean_model.map(|m| m.to_ascii_lowercase().starts_with("orchestrator")).unwrap_or(false);
-        if let Some(level) = clean_thinking {
-            if !is_orchestrator {
-                let effort = if level == "off" { "low" } else { level };
-                cmd.args(["--effort", effort]);
-            }
-        }
-    } else if provider == "gemini" {
-        if let Some(level) = clean_thinking {
-            let budget: u32 = match level { "off" => 0, "low" => 2048, "medium" => 8192, "high" => 16384, "xhigh" => 24576, _ => 32768 };
-            let level_str = match level { "off" | "low" => "LOW", "medium" => "MEDIUM", "high" => "HIGH", _ => "XHIGH" };
-            let cfg_25 = json!({"generateContentConfig":{"thinkingConfig":{"includeThoughts": level != "off", "thinkingBudget": budget}}});
-            let cfg_modern = json!({"generateContentConfig":{"thinkingConfig":{"includeThoughts": true, "thinkingLevel": level_str}}});
-            let overrides = if let Some(m) = clean_model {
-                let is_25 = m.starts_with("gemini-2.") || m.starts_with("gemini-2-");
-                json!([{"match":{"model": m}, "modelConfig": if is_25 { cfg_25 } else { cfg_modern }}])
-            } else {
-                json!([
-                    {"match":{"model": "chat-base-3"}, "modelConfig": cfg_modern},
-                    {"match":{"model": "chat-base-2.5"}, "modelConfig": cfg_25}
-                ])
-            };
-            let settings_path = dir.0.join("gemini-thinking-settings.json");
-            fs::write(&settings_path, serde_json::to_vec(&json!({"modelConfigs":{"customOverrides": overrides}})).map_err(err)?).map_err(err)?;
-            cmd.env("GEMINI_CLI_SYSTEM_SETTINGS_PATH", &settings_path);
-        }
-        let instruction = if has_audio {
-            "Listen to @answer.wav as the candidate spoken answer and follow the task from standard input. Return the requested JSON only."
-        } else {
-            "Read the task from standard input and return the requested JSON only."
-        };
-        cmd.arg("--skip-trust");
-        if let Some(m) = clean_model { cmd.args(["-m", m]); }
-        cmd.args(["-p", instruction, "--output-format", "json"]);
+        cmd.args(["--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands"]);
+        let (resolved_model, resolved_effort) = resolve_agy_model_and_effort(clean_model, clean_thinking);
+        if let Some(m) = resolved_model { cmd.args(["--model", &m]); }
+        if let Some(eff) = resolved_effort { cmd.args(["--effort", eff]); }
     } else {
         cmd.arg("exec");
         if let Some(m) = clean_model { cmd.args(["-m", m]); }

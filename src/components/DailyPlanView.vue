@@ -43,7 +43,7 @@ function setFocus(event: Event) {
 
     <p v-if="d.planError" role="alert" class="error-message">{{ d.planError }}</p>
     <div v-if="d.dailyPlan.aiRationale" class="notice">
-      <b>{{ d.dailyPlan.adaptedBy && d.dailyPlan.adaptedBy !== 'algorithm' ? providerLabels[d.dailyPlan.adaptedBy] : 'AI' }} 排班建议：</b>{{ d.dailyPlan.aiRationale }}
+      <b>{{ d.dailyPlan.adaptedBy === 'agy' || d.dailyPlan.adaptedBy === 'codex' ? providerLabels[d.dailyPlan.adaptedBy] : 'AI' }} 排班建议：</b>{{ d.dailyPlan.aiRationale }}
     </div>
 
     <!-- 今日总体进度 + 阶段图例 -->

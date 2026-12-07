@@ -20,7 +20,14 @@ function normalizeProgress(value: unknown): ProgressStore {
     if (!c || !['unseen','wrong','fuzzy','mastered'].includes(c.status) || !Array.isArray(c.rubricMissCounts) || !Array.isArray(c.history) || !Number.isFinite(c.stability) || !Number.isFinite(c.difficulty)) throw new Error('不支持的卡片进度格式')
   }
   if (Object.values(p.dailyActivity).some(n=>!Number.isFinite(n)||n<0)) throw new Error('无效每日活动记录')
-  return { ...createDefaultProgressStore(), ...p, settings:{...createDefaultProgressStore().settings,...p.settings} }
+  const mergedSettings = { ...createDefaultProgressStore().settings, ...p.settings }
+  // Seamlessly migrate legacy gemini CLI configs to Antigravity CLI (agy)
+  if ((mergedSettings.cliProvider as string) !== 'agy' && (mergedSettings.cliProvider as string) !== 'codex') {
+    mergedSettings.cliProvider = 'agy'
+    if (mergedSettings.cliModel?.startsWith('gemini-')) mergedSettings.cliModel = undefined
+  }
+  if ((mergedSettings.cliThinking as string) === 'off') mergedSettings.cliThinking = 'low'
+  return { ...createDefaultProgressStore(), ...p, settings: mergedSettings }
 }
 function safePath(path: string) {
   const p = path.replace(/\\/g,'/')
@@ -81,8 +88,8 @@ export class WebBridge implements PlatformBridge {
   }
   async saveSkill(id: SkillId, content: string) { if (!skillIds.includes(id)) throw new Error('未知 Skill'); const skills = read<Partial<Record<SkillId,string>>>(SKILLS,{}); skills[id]=content;write(SKILLS,skills) }
   async checkCliStatus(): Promise<CliAvailability> {
-    if(import.meta.env.DEV) try { const res = await fetch('/__dev_cli/status'); if(res.ok) {const x=await res.json();if(typeof x.gemini==='boolean'&&typeof x.codex==='boolean')return {agy:Boolean(x.agy),gemini:x.gemini,codex:x.codex,mode:'web-dev'} } } catch {}
-    return {agy:false,gemini:false,codex:false,mode:'web-static'}
+    if(import.meta.env.DEV) try { const res = await fetch('/__dev_cli/status'); if(res.ok) {const x=await res.json();if(typeof x.agy==='boolean'||typeof x.codex==='boolean')return {agy:Boolean(x.agy),codex:Boolean(x.codex),mode:'web-dev'} } } catch {}
+    return {agy:false,codex:false,mode:'web-static'}
   }
   async runCliPrompt(provider: CliProvider,prompt: string,timeoutMs=30000,options?:{audioBase64?:string;model?:string;thinking?:ThinkingEffort}) {
     if(!import.meta.env.DEV) return {ok:false,raw:'',error:'静态网页无法调用本地 CLI'}
@@ -322,17 +329,17 @@ export class RemoteBridge implements PlatformBridge {
     const url = this.apiUrl('/api/info')
     if (!url) {
       this.online = false
-      return { agy: false, gemini: false, codex: false, mode: 'lan-bridge' }
+      return { agy: false, codex: false, mode: 'lan-bridge' }
     }
     try {
       const res = await fetch(url, { headers: this.headers(), signal: AbortSignal.timeout(4500) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       this.online = true
-      return { agy: Boolean(data.agy), gemini: Boolean(data.gemini), codex: Boolean(data.codex), mode: 'lan-bridge' }
+      return { agy: Boolean(data.agy), codex: Boolean(data.codex), mode: 'lan-bridge' }
     } catch {
       this.online = false
-      return { agy: false, gemini: false, codex: false, mode: 'lan-bridge' }
+      return { agy: false, codex: false, mode: 'lan-bridge' }
     }
   }
 
@@ -344,7 +351,7 @@ export class RemoteBridge implements PlatformBridge {
   ) {
     const url = this.apiUrl('/api/cli/run')
     if (!url) {
-      return { ok: false, raw: '', error: '当前处于纯离线模式：点击顶部「连电脑」填入电脑 IP 与配对码，即可使用电脑本机的 Gemini / Codex CLI。' }
+      return { ok: false, raw: '', error: '当前处于纯离线模式：点击顶部「连电脑」填入电脑 IP 与配对码，即可使用电脑本机的 Antigravity (agy) / Codex CLI。' }
     }
     try {
       const res = await fetch(url, {

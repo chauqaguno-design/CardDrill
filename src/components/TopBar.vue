@@ -61,7 +61,7 @@ async function refresh() {
         <Icon name="refresh" :size="14" /><span>刷新题库</span>
       </button>
       <button class="settings-btn" @click="d.openToolbox('settings')">
-        <i :class="['cli-dot', { online: d.availability.agy || d.availability.gemini || d.availability.codex }]" />
+        <i :class="['cli-dot', { online: d.availability.agy || d.availability.codex }]" />
         <Icon name="sliders" :size="14" />
         CLI / 导入 / 设置
       </button>

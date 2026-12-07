@@ -46,7 +46,7 @@ describe('LAN Mobile Companion Server', () => {
     const p1 = {
       version: 1,
       updatedAt: '2026-12-07T02:00:00Z',
-      settings: { theme: 'auto', fontScale: 100, roundSize: 10, cliProvider: 'gemini' },
+      settings: { theme: 'auto', fontScale: 100, roundSize: 10, cliProvider: 'agy' },
       dailyActivity: { '2026-12-07': 2 },
       cards: {
         'J-01': {

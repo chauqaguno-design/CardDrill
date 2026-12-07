@@ -233,7 +233,7 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
           <template v-else-if="d.modal === 'settings'">
             <h3>本地 CLI 考官</h3>
             <div class="cli-settings">
-              <label v-for="provider in ['agy', 'codex', 'gemini'] as const" :key="provider" class="check-label">
+              <label v-for="provider in ['agy', 'codex'] as const" :key="provider" class="check-label">
                 <input type="radio" :value="provider" v-model="d.store.settings.cliProvider" @change="d.setCliModel(''); d.persist(); d.pingResult = null" />
                 {{ providerLabels[provider] }}
                 <span :class="['pill', d.availability[provider] ? 'text-mastered' : 'muted']">{{ d.availability[provider] ? '✓ 已安装' : '未检测到' }}</span>
@@ -256,7 +256,7 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
                 <input
                   :value="d.store.settings.cliModel ?? ''"
                   data-testid="cli-model-input"
-                  :placeholder="d.store.settings.cliProvider === 'agy' ? '例如 Gemini 4 Hydrogen / Gemini 4 Neon / Claude Sonnet 5.5' : '例如 gpt-5.4 / gemini-2.5-pro'"
+                  :placeholder="d.store.settings.cliProvider === 'agy' ? '例如 Gemini 4 Hydrogen / Gemini 4 Neon / Claude Sonnet 5.5' : '例如 gpt-5.4 / o4-mini'"
                   @change="d.setCliModel(($event.target as HTMLInputElement).value)"
                 />
               </label>

@@ -48,7 +48,7 @@ export function useCardDrill() {
   const bridge = getPlatformBridge()
   const snapshot = ref<DeckSnapshot | null>(null)
   const store = ref<ProgressStore>(createDefaultProgressStore())
-  const availability = ref<CliAvailability>({ agy: false, gemini: false, codex: false, mode: 'web-dev' })
+  const availability = ref<CliAvailability>({ agy: false, codex: false, mode: 'web-dev' })
   const cards = ref<Card[]>([])
   const loading = ref(true)
   const view = ref<View>('review')
@@ -78,7 +78,7 @@ export function useCardDrill() {
   const lcMinutes = ref<number | undefined>()
   const lcTags = ref<StuckTag[]>([])
   const judge = ref<CliJudgeResult | null>(null)
-  const judgedBy = ref<'agy' | 'gemini' | 'codex' | null>(null)
+  const judgedBy = ref<'agy' | 'codex' | null>(null)
   const judging = ref(false)
   const judgeError = ref('')
   const modal = ref<ToolboxTab | null>(null)
@@ -252,7 +252,7 @@ export function useCardDrill() {
   })
 
   const outcomeInput = computed(() => ({
-    marks: marks.value, mode: judgedBy.value === 'agy' ? 'agy_cli' as const : judgedBy.value === 'gemini' ? 'gemini_cli' as const : judgedBy.value === 'codex' ? 'codex_cli' as const : 'manual' as const,
+    marks: marks.value, mode: judgedBy.value === 'agy' ? 'agy_cli' as const : judgedBy.value === 'codex' ? 'codex_cli' as const : 'manual' as const,
     lcAc: lcAc.value, lcMinutes: lcMinutes.value, stuckTags: lcTags.value, lastCode: code.value
   }))
   const preview = computed(() => currentCard.value ? previewReviewOutcome(currentCard.value, progressFor(currentCard.value), marks.value, localDay(), outcomeInput.value) : null)
@@ -644,10 +644,6 @@ export function useCardDrill() {
     loading.value = true
     try {
       const [p, a] = await Promise.all([bridge.loadProgress(), bridge.checkCliStatus()])
-      if (p.settings.cliProvider === 'gemini' && !a.gemini && a.agy) {
-        p.settings.cliProvider = 'agy'
-        if (p.settings.cliModel?.startsWith('gemini-')) p.settings.cliModel = undefined
-      }
       store.value = p; availability.value = a
       if (bridge instanceof RemoteBridge) remoteOnline.value = bridge.online
       await refresh()

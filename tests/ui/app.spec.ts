@@ -110,7 +110,7 @@ describe('CardDrill 工作台',()=>{
   it('fills rubric from CLI results and appends the follow-up to its Markdown chain',async()=>{
     let count=4
     vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/status')
-      ? {agy:true,gemini:true,codex:false,mode:'web-dev'}
+      ? {agy:true,codex:false,mode:'web-dev'}
       : {ok:true,raw:JSON.stringify({rubric_results:Array.from({length:count},(_,index)=>({index,status:index===0?'fuzzy':'hit',reason:'判分依据'})),feedback:'检查关键点',follow_up:{question:'测试追问：进一步解释关键机制？',suggested_points:['解释原因','说明边界']}})}})))
     const w=await mountApp()
     expect(w.findAll('[data-rubric-index]')).toHaveLength(0)
@@ -179,7 +179,7 @@ describe('CardDrill 工作台',()=>{
   })
   it('opens Daily Plan with explicit chapter badges and adapts plan via CLI skill',async()=>{
     vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/status')
-      ? {agy:true,gemini:true,codex:false,mode:'web-dev'}
+      ? {agy:true,codex:false,mode:'web-dev'}
       : {ok:true,raw:JSON.stringify({summary:'聚焦 MySQL 先清复习',rationale:'优先吃透 InnoDB 与 MVCC',focus_category:'1.2 MySQL',adjusted_quotas:{baguLearn:4,baguReviewCap:14,leetcode:2,project:1},priority_card_ids:['后端-MySQL-01']})}})))
     const w=await mountApp()
     await w.get('[data-view="plan"]').trigger('click')
@@ -215,7 +215,7 @@ describe('CardDrill 工作台',()=>{
   })
   it('supports Ctrl+Z undo after submit, starring with personal mnemonic note in cram, and CLI Ping diagnosis',async()=>{
     vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:url.includes('/status'),json:async()=>url.includes('/status')
-      ? {agy:true,gemini:true,codex:false,mode:'web-dev'}
+      ? {agy:true,codex:false,mode:'web-dev'}
       : {ok:false,error:'Please set an Auth method (code: 41)'}})))
     const w=await mountApp()
     expect(w.find('[data-testid="onboarding-bar"]').exists()).toBe(true)
@@ -256,7 +256,7 @@ describe('CardDrill 工作台',()=>{
   })
   it('runs AI Feynman Teaching Stage without polluting FSRS stats and saves mnemonic to personal note',async()=>{
     vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/status')
-      ? {agy:true,gemini:true,codex:false,mode:'web-dev'}
+      ? {agy:true,codex:false,mode:'web-dev'}
       : {ok:true,raw:JSON.stringify({
           analogy:'把对象头想象成每个包裹上的快递面单',
           core_steps:['步骤1：先看哈希桶定位','步骤2：冲突时退化链表或红黑树'],
@@ -283,7 +283,7 @@ describe('CardDrill 工作台',()=>{
   it('supports Local-RAG Q&A Drawer, archives to Question Bank, converts Q&A to flashcard, and forwards model + thinking level',async()=>{
     const runBodies: Record<string,unknown>[] = []
     vi.stubGlobal('fetch',vi.fn(async (url:string, init?: RequestInit)=>{
-      if (url.includes('/status')) return {ok:true,json:async()=>({agy:true,gemini:true,codex:false,mode:'web-dev'})}
+      if (url.includes('/status')) return {ok:true,json:async()=>({agy:true,codex:false,mode:'web-dev'})}
       const parsed=JSON.parse(String(init?.body ?? '{}'))
       runBodies.push(parsed)
       if (String(parsed.prompt).includes('{"ok":true}')) {
@@ -303,11 +303,11 @@ describe('CardDrill 工作台',()=>{
     }))
     const w=await mountApp()
 
-    // 1. Configure model (Gemini 4 Neon) & thinking effort (high) in Settings and verify Ping forwards both
+    // 1. Configure model (gemini-4-neon) & thinking effort (high) in Settings and verify Ping forwards both
     await w.get('.settings-btn').trigger('click')
     await nextTick()
     const modelInput=document.body.querySelector('[data-testid="cli-model-input"]') as HTMLInputElement
-    modelInput.value='Gemini 4 Neon'
+    modelInput.value='gemini-4-neon'
     modelInput.dispatchEvent(new Event('change',{bubbles:true}))
     const thinkSelect=document.body.querySelector('[data-testid="cli-thinking-select"]') as HTMLSelectElement
     thinkSelect.value='high'
@@ -315,8 +315,8 @@ describe('CardDrill 工作台',()=>{
     await flushPromises();await nextTick()
     ;(document.body.querySelector('[data-testid="ping-cli-btn"]') as HTMLButtonElement).click()
     await flushPromises();await nextTick()
-    expect(runBodies[0]).toMatchObject({provider:'agy',model:'Gemini 4 Neon',thinking:'high'})
-    expect(document.body.querySelector('[data-testid="ping-cli-result"]')?.textContent).toContain('Gemini 4 Neon')
+    expect(runBodies[0]).toMatchObject({provider:'agy',model:'gemini-4-neon',thinking:'high'})
+    expect(document.body.querySelector('[data-testid="ping-cli-result"]')?.textContent).toContain('gemini-4-neon')
     ;(document.body.querySelector('.toolbox-modal .close-button') as HTMLButtonElement).click()
     await nextTick()
 
@@ -331,7 +331,7 @@ describe('CardDrill 工作台',()=>{
     ;(document.body.querySelector('[data-testid="qa-submit-btn"]') as HTMLButtonElement).click()
     await flushPromises();await nextTick()
     expect(document.body.querySelector('[data-testid="qa-answer-panel"]')?.textContent).toContain('Next-Key Lock')
-    expect(runBodies.at(-1)).toMatchObject({provider:'agy',model:'Gemini 4 Neon',thinking:'high'})
+    expect(runBodies.at(-1)).toMatchObject({provider:'agy',model:'gemini-4-neon',thinking:'high'})
 
     // 3. Convert Q&A to real flashcard & check Question Bank view
     ;(document.body.querySelector('[data-testid="qa-convert-card-btn"]') as HTMLButtonElement).click()

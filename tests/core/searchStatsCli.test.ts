@@ -78,7 +78,7 @@ describe('Search, statistics and CLI protocol',()=>{
     }),2)
     expect(parsed.transcript).toContain('CAS')
     expect(parsed.deliveryFeedback).toContain('停顿')
-    expect(formatCliError('Please set an Auth method (code: 41)','gemini')).toContain('Google 账号登录')
+    expect(formatCliError('Please set an Auth method (code: 41)','agy')).toContain('Google 账号登录')
     expect(formatCliError('未找到可执行','agy')).toContain('antigravity.google/cli/install.ps1')
     const agyStreamRaw = JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: JSON.stringify({ rubric_results: [{ index: 0, status: 'hit', reason: '准确' }, { index: 1, status: 'hit', reason: '准确' }], feedback: 'agy 判分通过' }) } })
     expect(parseJudgeResponse(agyStreamRaw, 2).feedback).toBe('agy 判分通过')
