@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * CardDrill (简卡) Mobile Companion & LAN Sync Server.
  *
