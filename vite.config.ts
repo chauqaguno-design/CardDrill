@@ -2,10 +2,22 @@ import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-function resolveCliLaunch(provider: 'gemini' | 'codex', args: string[]): { command: string; args: string[]; shell: boolean } {
+type DevProvider = 'agy' | 'gemini' | 'codex'
+
+function findAgyFallback(): string | null {
+  const candidates = process.platform === 'win32'
+    ? [
+        process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : '',
+        join(homedir(), '.local', 'bin', 'agy.exe'),
+      ]
+    : [join(homedir(), '.local', 'bin', 'agy')]
+  return candidates.find(p => p && existsSync(p)) ?? null
+}
+
+function resolveCliLaunch(provider: DevProvider, args: string[]): { command: string; args: string[]; shell: boolean } {
   const isWin = process.platform === 'win32'
   if (isWin) {
     try {
@@ -13,6 +25,7 @@ function resolveCliLaunch(provider: 'gemini' | 'codex', args: string[]): { comma
         .split(/\r?\n/).map(s => s.trim()).filter(Boolean)
       for (const found of lines) {
         if (found.toLowerCase().endsWith('.exe')) return { command: found, args, shell: false }
+        if (provider === 'agy') continue
         const dir = dirname(found)
         const candidates = provider === 'gemini'
           ? ['node_modules/@google/gemini-cli/bundle/gemini.js', 'node_modules/@google/gemini-cli/dist/index.js']
@@ -25,9 +38,39 @@ function resolveCliLaunch(provider: 'gemini' | 'codex', args: string[]): { comma
     } catch {
       // fall through
     }
+    if (provider === 'agy') {
+      const fb = findAgyFallback()
+      if (fb) return { command: fb, args, shell: false }
+    }
     return { command: `${provider}.cmd`, args, shell: true }
   }
+  if (provider === 'agy') {
+    const fb = findAgyFallback()
+    if (fb) return { command: fb, args, shell: false }
+  }
   return { command: provider, args, shell: false }
+}
+
+function extractAgyStreamResult(stdout: string): { ok: true; raw: string } | { ok: false; error: string } {
+  let lastResult: Record<string, unknown> | null = null
+  for (const line of stdout.split(/\r?\n/)) {
+    const t = line.trim()
+    if (!t.startsWith('{')) continue
+    try {
+      const obj = JSON.parse(t) as Record<string, unknown>
+      if (obj.event === 'result' || obj.result) lastResult = obj
+    } catch { /* ignore non-JSON log lines */ }
+  }
+  if (lastResult) {
+    const inner = (lastResult.result && typeof lastResult.result === 'object' ? lastResult.result : lastResult) as Record<string, unknown>
+    if (typeof inner.status === 'string' && inner.status.toUpperCase() !== 'SUCCESS') {
+      return { ok: false, error: String(inner.error || inner.message || 'Antigravity CLI 执行失败') }
+    }
+    if (typeof inner.response === 'string' && inner.response.trim()) {
+      return { ok: true, raw: inner.response.trim() }
+    }
+  }
+  return { ok: true, raw: stdout.trim() }
 }
 
 function devCliBridgePlugin(): Plugin {
@@ -38,6 +81,7 @@ function devCliBridgePlugin(): Plugin {
       server.middlewares.use('/__dev_cli/status', (_req, res) => {
         const probe = (cmd: string) =>
           new Promise<boolean>((resolve) => {
+            if (cmd === 'agy' && findAgyFallback()) { resolve(true); return }
             const child = spawn(process.platform === 'win32' ? 'where' : 'which', [cmd], {
               stdio: 'ignore',
               windowsHide: true,
@@ -45,9 +89,9 @@ function devCliBridgePlugin(): Plugin {
             child.on('exit', (code) => resolve(code === 0))
             child.on('error', () => resolve(false))
           })
-        Promise.all([probe('gemini'), probe('codex')]).then(([gemini, codex]) => {
+        Promise.all([probe('agy'), probe('gemini'), probe('codex')]).then(([agy, gemini, codex]) => {
           res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ gemini, codex, mode: 'web-dev' }))
+          res.end(JSON.stringify({ agy, gemini, codex, mode: 'web-dev' }))
         })
       })
 
@@ -62,7 +106,7 @@ function devCliBridgePlugin(): Plugin {
           body += chunk
         })
         req.on('end', () => {
-          let payload: { provider?: 'gemini' | 'codex'; prompt?: string; timeoutMs?: number; audioBase64?: string; model?: string; thinking?: string } = {}
+          let payload: { provider?: DevProvider; prompt?: string; timeoutMs?: number; audioBase64?: string; model?: string; thinking?: string } = {}
           try {
             payload = JSON.parse(body || '{}')
           } catch {
@@ -70,7 +114,7 @@ function devCliBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: false, error: 'Invalid JSON body' }))
             return
           }
-          const provider = payload.provider === 'codex' ? 'codex' : 'gemini'
+          const provider: DevProvider = payload.provider === 'codex' ? 'codex' : payload.provider === 'gemini' ? 'gemini' : 'agy'
           const prompt = String(payload.prompt || '')
           const timeoutMs = Math.min(Math.max(Number(payload.timeoutMs) || 60000, 5000), 120000)
           if (!prompt.trim()) {
@@ -78,9 +122,9 @@ function devCliBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: false, error: 'Prompt is empty' }))
             return
           }
-          if (payload.audioBase64 && provider !== 'gemini') {
+          if (payload.audioBase64 && provider !== 'agy' && provider !== 'gemini') {
             res.statusCode = 400
-            res.end(JSON.stringify({ ok: false, error: '当前仅 Gemini CLI 支持直传语音录音，请切换为 gemini 或改用文本作答' }))
+            res.end(JSON.stringify({ ok: false, error: '当前仅 Antigravity (agy) 与 Gemini CLI 支持直传语音录音，请切换引擎或改用文本作答' }))
             return
           }
 
@@ -98,12 +142,12 @@ function devCliBridgePlugin(): Plugin {
             }
             writeFileSync(join(tmpDir, 'answer.wav'), buf)
           }
-          const model = typeof payload.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(payload.model.trim()) ? payload.model.trim() : ''
-          const thinking = typeof payload.thinking === 'string' && ['off', 'low', 'medium', 'high', 'xhigh'].includes(payload.thinking) ? payload.thinking : ''
+          const model = typeof payload.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/ ()-]{0,79}$/.test(payload.model.trim()) ? payload.model.trim() : ''
+          const thinking = typeof payload.thinking === 'string' && ['off', 'low', 'medium', 'high', 'xhigh', 'max'].includes(payload.thinking) ? payload.thinking : ''
           const env: NodeJS.ProcessEnv = { ...process.env }
           if (provider === 'gemini' && thinking) {
-            const budgetMap: Record<string, number> = { off: 0, low: 2048, medium: 8192, high: 16384, xhigh: 24576 }
-            const levelMap: Record<string, string> = { off: 'LOW', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', xhigh: 'XHIGH' }
+            const budgetMap: Record<string, number> = { off: 0, low: 2048, medium: 8192, high: 16384, xhigh: 24576, max: 32768 }
+            const levelMap: Record<string, string> = { off: 'LOW', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', xhigh: 'XHIGH', max: 'XHIGH' }
             const cfg25 = { generateContentConfig: { thinkingConfig: { includeThoughts: thinking !== 'off', thinkingBudget: budgetMap[thinking] } } }
             const cfgModern = { generateContentConfig: { thinkingConfig: { includeThoughts: true, thinkingLevel: levelMap[thinking] } } }
             const customOverrides = model
@@ -119,11 +163,14 @@ function devCliBridgePlugin(): Plugin {
           const geminiInline = hasAudio
             ? 'Listen to @answer.wav as the candidate spoken answer and follow the JSON instructions on stdin only.'
             : 'Read the task from standard input and return the requested JSON only.'
-          const codexEffort = thinking ? (thinking === 'off' ? 'low' : thinking) : ''
+          const codexEffort = thinking ? (thinking === 'off' ? 'low' : thinking === 'max' ? 'xhigh' : thinking) : ''
+          const agyEffort = thinking && !/^orchestrator/i.test(model) ? (thinking === 'off' ? 'low' : thinking) : ''
           const rawArgs =
-            provider === 'gemini'
-              ? ['--skip-trust', ...(model ? ['-m', model] : []), '-p', geminiInline, '--output-format', 'json']
-              : ['exec', ...(model ? ['-m', model] : []), ...(codexEffort ? ['-c', `model_reasoning_effort="${codexEffort}"`] : []), '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
+            provider === 'agy'
+              ? ['--input-format', 'stream-json', '--output-format', 'stream-json', ...(model ? ['--model', model] : []), ...(agyEffort ? ['--effort', agyEffort] : [])]
+              : provider === 'gemini'
+                ? ['--skip-trust', ...(model ? ['-m', model] : []), '-p', geminiInline, '--output-format', 'json']
+                : ['exec', ...(model ? ['-m', model] : []), ...(codexEffort ? ['-c', `model_reasoning_effort="${codexEffort}"`] : []), '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
           const launch = resolveCliLaunch(provider, rawArgs)
 
           const child = spawn(launch.command, launch.args, {
@@ -178,10 +225,26 @@ function devCliBridgePlugin(): Plugin {
               finish(500, { ok: false, error: stderr.trim() || raw.trim() || `${provider} exited with code ${code}` })
               return
             }
+            if (provider === 'agy') {
+              const extracted = extractAgyStreamResult(raw)
+              if (!extracted.ok) {
+                finish(500, { ok: false, error: extracted.error })
+                return
+              }
+              finish(200, { ok: true, provider, raw: extracted.raw, stderr: stderr.trim() })
+              return
+            }
             finish(200, { ok: true, provider, raw: raw.trim(), stderr: stderr.trim() })
           })
 
-          child.stdin?.write(prompt, 'utf8')
+          if (provider === 'agy') {
+            const agyPrompt = hasAudio
+              ? `请先使用 read_file 读取当前工作目录的音频文件 answer.wav 作为候选人口述作答，再严格按以下 JSON 指令输出（仅输出 JSON，不要修改文件）：\n\n${prompt}`
+              : prompt
+            child.stdin?.write(JSON.stringify({ event: 'user', message: { content: agyPrompt } }) + '\n', 'utf8')
+          } else {
+            child.stdin?.write(prompt, 'utf8')
+          }
           child.stdin?.end()
         })
       })

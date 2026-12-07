@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { canDirectMicRecord, decodeAudioFileToWav, renderSafeInline, renderSafeMarkdown, startMicWavRecording, type VoiceRecorderSession } from '../core'
 import { useDrill } from '../composables/useCardDrill'
-import { formatTime, pillarLabels, stageLabels, statusLabels, stuckTags } from '../composables/uiLabels'
+import { formatTime, pillarLabels, providerLabels, stageLabels, statusLabels, stuckTags } from '../composables/uiLabels'
 import Icon from './Icon.vue'
 
 const d = useDrill()
@@ -276,7 +276,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
             <Icon name="keyboard" :size="14" /> 极速勾选
           </button>
           <button :class="{ selected: d.aiMode }" @click="d.aiMode = true">
-            <Icon name="bot" :size="14" /> 作答让 {{ d.store.settings.cliProvider === 'gemini' ? 'Gemini' : 'Codex' }} 判分
+            <Icon name="bot" :size="14" /> 作答让 {{ providerLabels[d.store.settings.cliProvider] }} 判分
           </button>
         </div>
         <button
@@ -306,7 +306,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
           </div>
         </div>
         <div v-if="d.tutorLoading" class="tutor-body">
-          <p class="notice" role="status">正在调用 {{ d.store.settings.cliProvider }}{{ d.store.settings.cliModel ? ' (' + d.store.settings.cliModel + ')' : '' }} 结合本题八股与前置知识生成通俗精讲…</p>
+          <p class="notice" role="status">正在调用 {{ providerLabels[d.store.settings.cliProvider] }}{{ d.store.settings.cliModel ? ' (' + d.store.settings.cliModel + ')' : '' }} 结合本题八股与前置知识生成通俗精讲…</p>
         </div>
         <div v-else-if="d.tutorError" class="tutor-body">
           <p role="alert" class="error-message">{{ d.tutorError }}</p>
@@ -378,7 +378,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
           </template>
           <label v-else class="file-button voice-rec-btn" data-testid="voice-capture-btn">
             <Icon name="mic" :size="14" />
-            {{ decodingAudio ? '音频转码中…' : (d.recordedAudio ? '重新录音' : '录音转 WAV 发给 Gemini') }}
+            {{ decodingAudio ? '音频转码中…' : (d.recordedAudio ? '重新录音' : '录音转 WAV 发给 AI') }}
             <input type="file" accept="audio/*" capture :disabled="d.judging || decodingAudio" @change="onAudioFileSelected" />
           </label>
           <div v-if="recording" class="voice-meter" aria-label="音量波形">
@@ -391,7 +391,7 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
             <audio class="voice-audio" controls :src="d.recordedAudio.blobUrl" />
             <button class="text-button" @click="d.clearRecordedAudio()">清除录音</button>
           </div>
-          <small v-else class="muted">{{ supportsDirectMic ? 'App 内直接录音生成 WAV 并自动发送 Gemini 判分，自动回填逐字稿' : '提示：安装安卓 CardDrill.apk 即可在 App 内一键直接录音并自动发送' }}</small>
+          <small v-else class="muted">{{ supportsDirectMic ? 'App 内直接录音生成 WAV 并自动发送给 AI（agy / gemini）判分，自动回填逐字稿' : '提示：安装安卓 CardDrill.apk 即可在 App 内一键直接录音并自动发送' }}</small>
         </div>
         <p v-if="recordError" role="alert" class="error-message">{{ recordError }}</p>
 

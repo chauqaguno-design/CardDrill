@@ -152,7 +152,7 @@ export function buildDailyPlan(
   progressMap: Record<string, CardProgress>,
   todayIso: string,
   baseQuotas: DailyPlanQuotas = DEFAULT_DAILY_QUOTAS,
-  options?: { aiAdaptation?: DailyPlanAdaptation; adaptedBy?: 'algorithm' | 'gemini' | 'codex'; skipAutoAdapt?: boolean }
+  options?: { aiAdaptation?: DailyPlanAdaptation; adaptedBy?: 'algorithm' | 'agy' | 'gemini' | 'codex'; skipAutoAdapt?: boolean }
 ): DailyPlan {
   const ai = options?.aiAdaptation
   const adapted = ai

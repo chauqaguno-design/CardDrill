@@ -213,6 +213,16 @@ export function mergeProgress(base, incoming) {
   }
 }
 
+function findAgyFallback() {
+  const candidates = process.platform === 'win32'
+    ? [
+        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : '',
+        path.join(os.homedir(), '.local', 'bin', 'agy.exe'),
+      ]
+    : [path.join(os.homedir(), '.local', 'bin', 'agy')]
+  return candidates.find((p) => p && fs.existsSync(p)) ?? null
+}
+
 function resolveCliLaunch(provider, args) {
   if (process.platform === 'win32') {
     try {
@@ -220,6 +230,7 @@ function resolveCliLaunch(provider, args) {
         .split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
       for (const found of lines) {
         if (found.toLowerCase().endsWith('.exe')) return { command: found, args, shell: false }
+        if (provider === 'agy') continue
         const dir = path.dirname(found)
         const candidates = provider === 'gemini'
           ? ['node_modules/@google/gemini-cli/bundle/gemini.js', 'node_modules/@google/gemini-cli/dist/index.js']
@@ -230,13 +241,22 @@ function resolveCliLaunch(provider, args) {
         }
       }
     } catch { /* fall through */ }
+    if (provider === 'agy') {
+      const fb = findAgyFallback()
+      if (fb) return { command: fb, args, shell: false }
+    }
     return { command: `${provider}.cmd`, args, shell: true }
+  }
+  if (provider === 'agy') {
+    const fb = findAgyFallback()
+    if (fb) return { command: fb, args, shell: false }
   }
   return { command: provider, args, shell: false }
 }
 
 function probeCli(cmd) {
   return new Promise((resolve) => {
+    if (cmd === 'agy' && findAgyFallback()) return resolve(true)
     const child = spawn(process.platform === 'win32' ? 'where' : 'which', [cmd], {
       stdio: 'ignore',
       windowsHide: true,
@@ -246,14 +266,36 @@ function probeCli(cmd) {
   })
 }
 
+function extractAgyStreamResult(stdout) {
+  let lastResult = null
+  for (const line of stdout.split(/\r?\n/)) {
+    const t = line.trim()
+    if (!t.startsWith('{')) continue
+    try {
+      const obj = JSON.parse(t)
+      if (obj.event === 'result' || obj.result) lastResult = obj
+    } catch { /* ignore */ }
+  }
+  if (lastResult) {
+    const inner = lastResult.result && typeof lastResult.result === 'object' ? lastResult.result : lastResult
+    if (typeof inner.status === 'string' && inner.status.toUpperCase() !== 'SUCCESS') {
+      return { ok: false, error: String(inner.error || inner.message || 'Antigravity CLI 执行失败') }
+    }
+    if (typeof inner.response === 'string' && inner.response.trim()) {
+      return { ok: true, raw: inner.response.trim() }
+    }
+  }
+  return { ok: true, raw: stdout.trim() }
+}
+
 function runLocalCli({ provider, prompt, timeoutMs, audioBase64, model, thinking }) {
   return new Promise((resolve) => {
-    const cleanProvider = provider === 'codex' ? 'codex' : 'gemini'
+    const cleanProvider = provider === 'codex' ? 'codex' : provider === 'gemini' ? 'gemini' : 'agy'
     const cleanPrompt = String(prompt || '')
     const ms = Math.min(Math.max(Number(timeoutMs) || 60000, 5000), 120000)
     if (!cleanPrompt.trim()) return resolve({ status: 400, body: { ok: false, error: 'Prompt is empty' } })
-    if (audioBase64 && cleanProvider !== 'gemini') {
-      return resolve({ status: 400, body: { ok: false, error: '当前仅 Gemini CLI 支持直传语音录音，请切换为 gemini 或改用文本作答' } })
+    if (audioBase64 && cleanProvider !== 'agy' && cleanProvider !== 'gemini') {
+      return resolve({ status: 400, body: { ok: false, error: '当前仅 Antigravity (agy) 与 Gemini CLI 支持直传语音录音，请切换引擎或改用文本作答' } })
     }
 
     const tmpDir = path.join(os.tmpdir(), `carddrill-lan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
@@ -269,13 +311,13 @@ function runLocalCli({ provider, prompt, timeoutMs, audioBase64, model, thinking
       fs.writeFileSync(path.join(tmpDir, 'answer.wav'), buf)
     }
 
-    const cleanModel = typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(model.trim()) ? model.trim() : ''
-    const cleanThinking = typeof thinking === 'string' && ['off', 'low', 'medium', 'high', 'xhigh'].includes(thinking) ? thinking : ''
+    const cleanModel = typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/ ()-]{0,79}$/.test(model.trim()) ? model.trim() : ''
+    const cleanThinking = typeof thinking === 'string' && ['off', 'low', 'medium', 'high', 'xhigh', 'max'].includes(thinking) ? thinking : ''
     const env = { ...process.env }
 
     if (cleanProvider === 'gemini' && cleanThinking) {
-      const budgetMap = { off: 0, low: 2048, medium: 8192, high: 16384, xhigh: 24576 }
-      const levelMap = { off: 'LOW', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', xhigh: 'XHIGH' }
+      const budgetMap = { off: 0, low: 2048, medium: 8192, high: 16384, xhigh: 24576, max: 32768 }
+      const levelMap = { off: 'LOW', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', xhigh: 'XHIGH', max: 'XHIGH' }
       const cfg25 = { generateContentConfig: { thinkingConfig: { includeThoughts: cleanThinking !== 'off', thinkingBudget: budgetMap[cleanThinking] } } }
       const cfgModern = { generateContentConfig: { thinkingConfig: { includeThoughts: true, thinkingLevel: levelMap[cleanThinking] } } }
       const customOverrides = cleanModel
@@ -292,10 +334,13 @@ function runLocalCli({ provider, prompt, timeoutMs, audioBase64, model, thinking
     const geminiInline = hasAudio
       ? 'Listen to @answer.wav as the candidate spoken answer and follow the JSON instructions on stdin only.'
       : 'Read the task from standard input and return the requested JSON only.'
-    const codexEffort = cleanThinking ? (cleanThinking === 'off' ? 'low' : cleanThinking) : ''
-    const rawArgs = cleanProvider === 'gemini'
-      ? ['--skip-trust', ...(cleanModel ? ['-m', cleanModel] : []), '-p', geminiInline, '--output-format', 'json']
-      : ['exec', ...(cleanModel ? ['-m', cleanModel] : []), ...(codexEffort ? ['-c', `model_reasoning_effort="${codexEffort}"`] : []), '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
+    const codexEffort = cleanThinking ? (cleanThinking === 'off' ? 'low' : cleanThinking === 'max' ? 'xhigh' : cleanThinking) : ''
+    const agyEffort = cleanThinking && !/^orchestrator/i.test(cleanModel) ? (cleanThinking === 'off' ? 'low' : cleanThinking) : ''
+    const rawArgs = cleanProvider === 'agy'
+      ? ['--input-format', 'stream-json', '--output-format', 'stream-json', ...(cleanModel ? ['--model', cleanModel] : []), ...(agyEffort ? ['--effort', agyEffort] : [])]
+      : cleanProvider === 'gemini'
+        ? ['--skip-trust', ...(cleanModel ? ['-m', cleanModel] : []), '-p', geminiInline, '--output-format', 'json']
+        : ['exec', ...(cleanModel ? ['-m', cleanModel] : []), ...(codexEffort ? ['-c', `model_reasoning_effort="${codexEffort}"`] : []), '--sandbox', 'read-only', '--skip-git-repo-check', '-o', outFile, '-']
 
     const launch = resolveCliLaunch(cleanProvider, rawArgs)
     const child = spawn(launch.command, launch.args, { cwd: tmpDir, env, windowsHide: true, shell: launch.shell })
@@ -321,9 +366,21 @@ function runLocalCli({ provider, prompt, timeoutMs, audioBase64, model, thinking
     child.on('close', (code) => {
       const raw = cleanProvider === 'codex' && fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : stdout
       if (code !== 0) return done(500, { ok: false, error: stderr.trim() || raw.trim() || `${cleanProvider} exited with code ${code}` })
+      if (cleanProvider === 'agy') {
+        const extracted = extractAgyStreamResult(raw)
+        if (!extracted.ok) return done(500, { ok: false, error: extracted.error })
+        return done(200, { ok: true, provider: cleanProvider, raw: extracted.raw })
+      }
       done(200, { ok: true, provider: cleanProvider, raw: raw.trim() })
     })
-    child.stdin?.write(cleanPrompt, 'utf8')
+    if (cleanProvider === 'agy') {
+      const agyPrompt = hasAudio
+        ? `请先使用 read_file 读取当前工作目录的音频文件 answer.wav 作为候选人口述作答，再严格按以下 JSON 指令输出（仅输出 JSON，不要修改文件）：\n\n${cleanPrompt}`
+        : cleanPrompt
+      child.stdin?.write(JSON.stringify({ event: 'user', message: { content: agyPrompt } }) + '\n', 'utf8')
+    } else {
+      child.stdin?.write(cleanPrompt, 'utf8')
+    }
     child.stdin?.end()
   })
 }
@@ -429,13 +486,13 @@ export async function startMobileServer(opts = {}) {
 
       // 1. Public health check
       if (pathname === '/api/health' && req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, app: 'CardDrill', version: '0.6.0', port })
+        return sendJson(res, 200, { ok: true, app: 'CardDrill', version: '0.6.1', port })
       }
 
       // 2. Local-only QR pairing console endpoints
       if (pathname === '/api/local-info' && req.method === 'GET') {
         if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
-        const [gemini, codex] = await Promise.all([probeCli('gemini'), probeCli('codex')])
+        const [agy, gemini, codex] = await Promise.all([probeCli('agy'), probeCli('gemini'), probeCli('codex')])
         const addrs = listLanAddresses()
         const apkPath = findBuiltApk()
         const urls = await Promise.all(addrs.map(async (a) => {
@@ -453,7 +510,7 @@ export async function startMobileServer(opts = {}) {
           deckDir,
           desktopExe,
           hasApk: Boolean(apkPath),
-          cli: { gemini, codex },
+          cli: { agy, gemini, codex },
           urls,
           localUrl: `http://127.0.0.1:${port}/`,
           clients: activeClients,
@@ -483,11 +540,12 @@ export async function startMobileServer(opts = {}) {
         recordClient(req)
 
         if (pathname === '/api/info' && req.method === 'GET') {
-          const [gemini, codex] = await Promise.all([probeCli('gemini'), probeCli('codex')])
+          const [agy, gemini, codex] = await Promise.all([probeCli('agy'), probeCli('gemini'), probeCli('codex')])
           return sendJson(res, 200, {
             ok: true,
             mode: 'lan-bridge',
             deckDirLabel: `电脑实时同步 · ${path.basename(deckDir)}`,
+            agy,
             gemini,
             codex,
             serverTime: new Date().toISOString(),

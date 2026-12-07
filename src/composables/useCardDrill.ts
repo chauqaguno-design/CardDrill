@@ -14,7 +14,7 @@ import {
   DEFAULT_DAILY_QUOTAS, buildDailyPlan, getLearningStage, isCardReviewedToday, resolveKnowledgeLinks
 } from '../core'
 import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson, RemoteBridge, getRemotePairingToken, setRemotePairingToken, getRemoteBaseUrl, setRemoteBaseUrl, parsePairingInput } from '../bridge'
-import { localDay, pillarLabels } from './uiLabels'
+import { localDay, pillarLabels, providerLabels } from './uiLabels'
 
 export type View = 'plan' | 'qa' | 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
 export type ToolboxTab = 'mianjing' | 'xiaolin' | 'editor' | 'project' | 'settings'
@@ -48,7 +48,7 @@ export function useCardDrill() {
   const bridge = getPlatformBridge()
   const snapshot = ref<DeckSnapshot | null>(null)
   const store = ref<ProgressStore>(createDefaultProgressStore())
-  const availability = ref<CliAvailability>({ gemini: false, codex: false, mode: 'web-dev' })
+  const availability = ref<CliAvailability>({ agy: false, gemini: false, codex: false, mode: 'web-dev' })
   const cards = ref<Card[]>([])
   const loading = ref(true)
   const view = ref<View>('review')
@@ -78,7 +78,7 @@ export function useCardDrill() {
   const lcMinutes = ref<number | undefined>()
   const lcTags = ref<StuckTag[]>([])
   const judge = ref<CliJudgeResult | null>(null)
-  const judgedBy = ref<'gemini' | 'codex' | null>(null)
+  const judgedBy = ref<'agy' | 'gemini' | 'codex' | null>(null)
   const judging = ref(false)
   const judgeError = ref('')
   const modal = ref<ToolboxTab | null>(null)
@@ -252,7 +252,7 @@ export function useCardDrill() {
   })
 
   const outcomeInput = computed(() => ({
-    marks: marks.value, mode: judgedBy.value === 'gemini' ? 'gemini_cli' as const : judgedBy.value === 'codex' ? 'codex_cli' as const : 'manual' as const,
+    marks: marks.value, mode: judgedBy.value === 'agy' ? 'agy_cli' as const : judgedBy.value === 'gemini' ? 'gemini_cli' as const : judgedBy.value === 'codex' ? 'codex_cli' as const : 'manual' as const,
     lcAc: lcAc.value, lcMinutes: lcMinutes.value, stuckTags: lcTags.value, lastCode: code.value
   }))
   const preview = computed(() => currentCard.value ? previewReviewOutcome(currentCard.value, progressFor(currentCard.value), marks.value, localDay(), outcomeInput.value) : null)
@@ -335,7 +335,7 @@ export function useCardDrill() {
       store.value.settings.dailyQuotas = { ...adapted.adjustedQuotas, focusCategory: validFocus }
       store.value.dailyPlan = buildDailyPlan(cards.value, store.value.cards, today, store.value.settings.dailyQuotas, { aiAdaptation: adapted, adaptedBy: provider })
       await persist()
-      notify(`已由 ${provider === 'gemini' ? 'Gemini' : 'Codex'} 自适应更新今日计划`)
+      notify(`已由 ${providerLabels[provider]} 自适应更新今日计划`)
     } catch (e) {
       planError.value = String(e)
     } finally {
@@ -644,6 +644,10 @@ export function useCardDrill() {
     loading.value = true
     try {
       const [p, a] = await Promise.all([bridge.loadProgress(), bridge.checkCliStatus()])
+      if (p.settings.cliProvider === 'gemini' && !a.gemini && a.agy) {
+        p.settings.cliProvider = 'agy'
+        if (p.settings.cliModel?.startsWith('gemini-')) p.settings.cliModel = undefined
+      }
       store.value = p; availability.value = a
       if (bridge instanceof RemoteBridge) remoteOnline.value = bridge.online
       await refresh()

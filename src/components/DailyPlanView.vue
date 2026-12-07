@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { DAILY_QUOTA_PRESETS } from '../core'
 import { useDrill } from '../composables/useCardDrill'
-import { pillarLabels, stageLabels, statusLabels } from '../composables/uiLabels'
+import { pillarLabels, providerLabels, stageLabels, statusLabels } from '../composables/uiLabels'
 import Icon from './Icon.vue'
 
 const d = useDrill()
@@ -33,7 +33,7 @@ function setFocus(event: Event) {
         </button>
         <button :disabled="d.adaptingPlan" data-testid="ai-adapt-plan" @click="d.adaptDailyPlanWithAi">
           <Icon name="sparkles" :size="14" />
-          {{ d.adaptingPlan ? 'AI 编排中…' : `让 ${d.store.settings.cliProvider === 'gemini' ? 'Gemini' : 'Codex'} 自适应调整` }}
+          {{ d.adaptingPlan ? 'AI 编排中…' : `让 ${providerLabels[d.store.settings.cliProvider]} 自适应调整` }}
         </button>
         <button @click="d.refreshDailyPlan(true)" title="按最新遗忘率重新计算">
           <Icon name="refresh" :size="14" /> 重算
@@ -43,7 +43,7 @@ function setFocus(event: Event) {
 
     <p v-if="d.planError" role="alert" class="error-message">{{ d.planError }}</p>
     <div v-if="d.dailyPlan.aiRationale" class="notice">
-      <b>{{ d.dailyPlan.adaptedBy === 'gemini' ? 'Gemini' : 'Codex' }} 排班建议：</b>{{ d.dailyPlan.aiRationale }}
+      <b>{{ d.dailyPlan.adaptedBy && d.dailyPlan.adaptedBy !== 'algorithm' ? providerLabels[d.dailyPlan.adaptedBy] : 'AI' }} 排班建议：</b>{{ d.dailyPlan.aiRationale }}
     </div>
 
     <!-- 今日总体进度 + 阶段图例 -->

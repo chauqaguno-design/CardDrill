@@ -156,7 +156,7 @@
           <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
             <div id="apk-qr-box" class="qr-box" style="padding:10px;"></div>
             <div style="flex:1; min-width:220px; display:grid; gap:8px;">
-              <p style="font-size:13.5px; line-height:1.6;">用手机浏览器扫左侧二维码即可局域网高速直下 <strong>CardDrill.apk</strong>（支持彻底离线刷 228 题，进入 App 后点顶部「连电脑」粘贴或填入左侧地址即可同步进度与调用本机 AI CLI）。</p>
+              <p style="font-size:13.5px; line-height:1.6;">用手机浏览器扫左侧二维码即可局域网高速直下 <strong>CardDrill.apk</strong>（支持彻底离线刷 288 题，进入 App 后点顶部「连电脑」粘贴或填入左侧地址即可同步进度与调用本机 AI CLI）。</p>
               <div class="url-box"><span id="apk-url">—</span><a id="apk-dl-btn" class="btn primary" href="/download/CardDrill.apk">本机下载 APK</a></div>
             </div>
           </div>
@@ -167,7 +167,7 @@
           <ol class="steps">
             <li><strong>方式一（推荐 · 安装安卓 APK）</strong>：下载安装 <strong>CardDrill.apk</strong>，打开 App 点顶部 <strong>「连电脑」</strong>，填入左侧电脑地址与 6 位配对码即可永久配对。</li>
             <li><strong>方式二（免安装浏览器版）</strong>：用手机系统浏览器 / Chrome 扫描或打开左侧配对地址即可直接使用。</li>
-            <li>以后每天只需双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong>，再打开手机上的 <strong>「简卡」</strong> App 即可同步进度并使用本机 Gemini / Codex CLI！</li>
+            <li>以后每天只需双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong>，再打开手机上的 <strong>「简卡」</strong> App 即可同步进度并使用本机 Antigravity (agy) / Codex CLI！</li>
           </ol>
           <div class="tip">
             <strong>连不上？3 秒排查：</strong>① 确认手机和电脑在同一 Wi-Fi（或手机开热点给电脑连，切网络后刷新本页即可更新 IP）；② 确认手机未开启全局 VPN 拦截局域网；③ 若 Windows 防火墙拦截了 5177 端口，右键管理员运行 <code>scripts/allow-firewall-5177.bat</code> 一次放行即可。
@@ -226,8 +226,9 @@
         document.getElementById('deck-dir').textContent = data.deckDir;
         document.getElementById('open-web-btn').href = data.localUrl;
         const cliParts = [];
-        if (data.cli.gemini) cliParts.push('Gemini CLI ✓');
+        if (data.cli.agy) cliParts.push('Antigravity CLI (agy) ✓');
         if (data.cli.codex) cliParts.push('Codex CLI ✓');
+        if (data.cli.gemini) cliParts.push('Gemini CLI ✓');
         document.getElementById('cli-status').textContent = cliParts.length ? cliParts.join(' · ') : '未检测到本地 CLI（仍可离线刷题）';
         const desktopBtn = document.getElementById('launch-desktop-btn');
         desktopBtn.style.display = data.desktopExe ? 'inline-flex' : 'none';

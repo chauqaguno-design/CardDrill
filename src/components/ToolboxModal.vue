@@ -2,7 +2,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import type { Card, CardPillar, DistilledCardDraft, SkillId, ThinkingEffort } from '../core'
 import { useDrill, type ToolboxTab } from '../composables/useCardDrill'
-import { modelPresets, pillarLabels, skillIds, thinkingLevels } from '../composables/uiLabels'
+import { modelPresets, pillarLabels, providerLabels, skillIds, thinkingLevels } from '../composables/uiLabels'
 import Icon, { type IconName } from './Icon.vue'
 
 const d = useDrill()
@@ -233,9 +233,9 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
           <template v-else-if="d.modal === 'settings'">
             <h3>本地 CLI 考官</h3>
             <div class="cli-settings">
-              <label v-for="provider in ['gemini', 'codex'] as const" :key="provider" class="check-label">
+              <label v-for="provider in ['agy', 'codex', 'gemini'] as const" :key="provider" class="check-label">
                 <input type="radio" :value="provider" v-model="d.store.settings.cliProvider" @change="d.setCliModel(''); d.persist(); d.pingResult = null" />
-                {{ provider }}
+                {{ providerLabels[provider] }}
                 <span :class="['pill', d.availability[provider] ? 'text-mastered' : 'muted']">{{ d.availability[provider] ? '✓ 已安装' : '未检测到' }}</span>
               </label>
               <button @click="task(async () => { d.availability = await d.bridge.checkCliStatus() })">重新检测</button>
@@ -245,30 +245,30 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
             </div>
             <div class="model-picker-grid">
               <label class="field-label">
-                <span>模型选择（<code>-m</code>，预设或自定义）</span>
+                <span>模型选择（<code>{{ d.store.settings.cliProvider === 'agy' ? '--model' : '-m' }}</code>，预设或自定义）</span>
                 <select v-model="selectedModelPreset" data-testid="cli-model-select">
                   <option v-for="m in providerPresets" :key="m.id" :value="m.id">{{ m.label }}</option>
                   <option value="__custom__">自定义模型 ID…</option>
                 </select>
               </label>
               <label class="field-label">
-                <span>自定义模型 ID（留空则走 CLI 默认）</span>
+                <span>自定义模型名称（留空则走 CLI 默认）</span>
                 <input
                   :value="d.store.settings.cliModel ?? ''"
                   data-testid="cli-model-input"
-                  placeholder="例如 gemini-4-neon / gemini-4-hydrogen / gemini-3.8-flash"
+                  :placeholder="d.store.settings.cliProvider === 'agy' ? '例如 Gemini 4 Hydrogen / Gemini 4 Neon / Claude Sonnet 5.5' : '例如 gpt-5.4 / gemini-2.5-pro'"
                   @change="d.setCliModel(($event.target as HTMLInputElement).value)"
                 />
               </label>
               <label class="field-label">
-                <span>思考难度（Thinking Level / Reasoning Effort）</span>
+                <span>思考难度（<code>--effort</code> / Reasoning Effort）</span>
                 <select v-model="selectedThinking" data-testid="cli-thinking-select">
                   <option v-for="t in thinkingLevels" :key="t.id" :value="t.id">{{ t.label }}</option>
                 </select>
               </label>
             </div>
             <p v-if="d.pingResult" :class="d.pingResult.ok ? 'notice' : 'error-message'" data-testid="ping-cli-result">{{ d.pingResult.message }}</p>
-            <p class="notice">Gemini CLI 支持原样透传 <code>-m</code> 模型 ID（含账号已开通的 <code>gemini-4-neon</code> / <code>gemini-4-hydrogen</code>），思考难度自动按模型代际注入 <code>thinkingLevel</code> 或 <code>thinkingBudget</code>，不改动本机 <code>~/.gemini/settings.json</code>。</p>
+            <p class="notice">推荐首选 <strong>Antigravity CLI (<code>agy</code>)</strong>：原生支持 <code>Gemini 4 Hydrogen / Neon / Carbon</code>、<code>Orchestrator</code>、<code>Claude 5.5</code> 与 <code>--effort</code> 思考强度，且支持手机/桌面直接语音口述判分。Windows 一键安装：PowerShell 运行 <code>irm https://antigravity.google/cli/install.ps1 | iex</code> 后执行一次 <code>agy</code> 登录。</p>
             <h3>题库与备份</h3>
             <p class="muted">{{ d.snapshot?.deckDirLabel }} · {{ d.availability.mode }}</p>
             <div class="inline-actions">
@@ -291,7 +291,7 @@ onMounted(() => window.addEventListener('keydown', key)); onUnmounted(() => wind
                 <button @click="d.updateRemoteToken(tokenDraft)">更新配对码</button>
               </div>
             </div>
-            <p v-else class="notice">双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong> 快捷方式，手机扫码即可全屏安装到桌面，与本机共享同一份题库/进度并远程调用本机 Gemini / Codex CLI。</p>
+            <p v-else class="notice">双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong> 快捷方式，手机扫码即可下载 APK 或浏览器直连，与本机共享同一份题库/进度并远程调用本机 Antigravity (agy) / Codex CLI。</p>
             <h3>面试官 & 教练 Skills 编辑器</h3>
             <select v-model="skill"><option v-for="s in skillIds" :key="s" :value="s">{{ s }}.md</option></select>
             <textarea v-model="skillText" rows="13" class="code-editor" />

@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted } from 'vue'
 import { renderSafeMarkdown, type Card, type ThinkingEffort } from '../core'
 import { useDrill } from '../composables/useCardDrill'
-import { modelPresets, thinkingLevels } from '../composables/uiLabels'
+import { modelPresets, providerLabels, thinkingLevels } from '../composables/uiLabels'
 import Icon from './Icon.vue'
 
 const d = useDrill()
@@ -73,7 +73,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <!-- 模型与思考难度快速切换条 -->
         <div class="qa-model-strip">
           <label class="qa-mini-field">
-            <span><Icon name="cpu" :size="13" /> {{ d.store.settings.cliProvider }} 模型</span>
+            <span><Icon name="cpu" :size="13" /> {{ providerLabels[d.store.settings.cliProvider] }} 模型</span>
             <select v-model="selectedPreset" data-testid="qa-model-select" :disabled="d.qaBusy">
               <option v-for="m in presets" :key="m.id" :value="m.id">{{ m.label }}</option>
               <option v-if="!isPresetModel" value="__custom__">自定义: {{ d.store.settings.cliModel }}</option>
@@ -182,7 +182,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <div v-else class="qa-empty-hint">
             <Icon name="lightbulb" :size="20" />
             <p>遇到似懂非懂的概念、跨章节对比或面试追问，随时按 <kbd>Ctrl+K</kbd> 打开问答抽屉。</p>
-            <p class="muted">系统会先在本地 {{ d.cards.length }} 张卡片中毫秒级检索相关八股，再交给 {{ d.store.settings.cliProvider }} 结合原文解答，并自动记录到「问题库」，支持一键转为复习闪卡。</p>
+            <p class="muted">系统会先在本地 {{ d.cards.length }} 张卡片中毫秒级检索相关八股，再交给 {{ providerLabels[d.store.settings.cliProvider] }} 结合原文解答，并自动记录到「问题库」，支持一键转为复习闪卡。</p>
           </div>
         </div>
       </aside>

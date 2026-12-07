@@ -6,7 +6,7 @@ const bundled = import.meta.glob('../../deck/**/*.md', { query: '?raw', import: 
 const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting','plan-daily','tutor-bagu','qa-assistant']
 const now = () => new Date().toISOString()
 export function createDefaultProgressStore(): ProgressStore {
-  return { version:1, updatedAt:now(), cards:{}, settings:{ theme:'auto',fontScale:100,roundSize:10,cliProvider:'gemini' }, dailyActivity:{} }
+  return { version:1, updatedAt:now(), cards:{}, settings:{ theme:'auto',fontScale:100,roundSize:10,cliProvider:'agy' }, dailyActivity:{} }
 }
 function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback }
@@ -81,8 +81,8 @@ export class WebBridge implements PlatformBridge {
   }
   async saveSkill(id: SkillId, content: string) { if (!skillIds.includes(id)) throw new Error('未知 Skill'); const skills = read<Partial<Record<SkillId,string>>>(SKILLS,{}); skills[id]=content;write(SKILLS,skills) }
   async checkCliStatus(): Promise<CliAvailability> {
-    if(import.meta.env.DEV) try { const res = await fetch('/__dev_cli/status'); if(res.ok) {const x=await res.json();if(typeof x.gemini==='boolean'&&typeof x.codex==='boolean')return {...x,mode:'web-dev'} } } catch {}
-    return {gemini:false,codex:false,mode:'web-static'}
+    if(import.meta.env.DEV) try { const res = await fetch('/__dev_cli/status'); if(res.ok) {const x=await res.json();if(typeof x.gemini==='boolean'&&typeof x.codex==='boolean')return {agy:Boolean(x.agy),gemini:x.gemini,codex:x.codex,mode:'web-dev'} } } catch {}
+    return {agy:false,gemini:false,codex:false,mode:'web-static'}
   }
   async runCliPrompt(provider: CliProvider,prompt: string,timeoutMs=30000,options?:{audioBase64?:string;model?:string;thinking?:ThinkingEffort}) {
     if(!import.meta.env.DEV) return {ok:false,raw:'',error:'静态网页无法调用本地 CLI'}
@@ -322,17 +322,17 @@ export class RemoteBridge implements PlatformBridge {
     const url = this.apiUrl('/api/info')
     if (!url) {
       this.online = false
-      return { gemini: false, codex: false, mode: 'lan-bridge' }
+      return { agy: false, gemini: false, codex: false, mode: 'lan-bridge' }
     }
     try {
       const res = await fetch(url, { headers: this.headers(), signal: AbortSignal.timeout(4500) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       this.online = true
-      return { gemini: Boolean(data.gemini), codex: Boolean(data.codex), mode: 'lan-bridge' }
+      return { agy: Boolean(data.agy), gemini: Boolean(data.gemini), codex: Boolean(data.codex), mode: 'lan-bridge' }
     } catch {
       this.online = false
-      return { gemini: false, codex: false, mode: 'lan-bridge' }
+      return { agy: false, gemini: false, codex: false, mode: 'lan-bridge' }
     }
   }
 

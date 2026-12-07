@@ -7,8 +7,8 @@ export type CardPillar = 'bagu' | 'leetcode' | 'project'
 export type MasteryStatus = 'unseen' | 'wrong' | 'fuzzy' | 'mastered'
 export type RubricMark = 'hit' | 'fuzzy' | 'missed'
 export type ThemeId = 'auto' | 'light' | 'dark' | 'warm' | 'reader' | 'reader-dark'
-export type CliProvider = 'gemini' | 'codex'
-export type ThinkingEffort = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh'
+export type CliProvider = 'agy' | 'gemini' | 'codex'
+export type ThinkingEffort = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type LeetCodeDifficulty = 'Easy' | 'Medium' | 'Hard'
 export type LeetCodeAcMode = 'independent' | 'with_hint' | 'failed'
 export type StuckTag = '无思路' | '转移方程' | '边界错' | '超时TLE' | '复杂度不优' | '数据结构选错'
@@ -89,7 +89,7 @@ export interface DailyPlan {
   blocks: DailyPlanBlock[]
   summary: string
   aiRationale?: string
-  adaptedBy: 'algorithm' | 'gemini' | 'codex'
+  adaptedBy: 'algorithm' | 'agy' | 'gemini' | 'codex'
   updatedAt: string
 }
 
@@ -143,7 +143,7 @@ export interface ReviewHistoryEntry {
   maxScore: number
   weightedRatio: number
   statusAfter: MasteryStatus
-  mode: 'manual' | 'gemini_cli' | 'codex_cli' | 'mock_interview'
+  mode: 'manual' | 'agy_cli' | 'gemini_cli' | 'codex_cli' | 'mock_interview'
   marks: RubricMark[]
   lcAc?: LeetCodeAcMode
   lcMinutes?: number
@@ -285,6 +285,7 @@ export interface ForgettingDiagnosis {
 }
 
 export interface CliAvailability {
+  agy: boolean
   gemini: boolean
   codex: boolean
   mode: 'tauri' | 'lan-bridge' | 'web-dev' | 'web-static'
