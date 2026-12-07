@@ -151,15 +151,26 @@
           </div>
         </article>
 
+        <article id="apk-card" class="card" style="display:none">
+          <h2>3. 直接扫码下载安卓 App（CardDrill.apk · 局域网秒传）</h2>
+          <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
+            <div id="apk-qr-box" class="qr-box" style="padding:10px;"></div>
+            <div style="flex:1; min-width:220px; display:grid; gap:8px;">
+              <p style="font-size:13.5px; line-height:1.6;">用手机浏览器扫左侧二维码即可局域网高速直下 <strong>CardDrill.apk</strong>（支持彻底离线刷 228 题，进入 App 后点顶部「连电脑」粘贴或填入左侧地址即可同步进度与调用本机 AI CLI）。</p>
+              <div class="url-box"><span id="apk-url">—</span><a id="apk-dl-btn" class="btn primary" href="/download/CardDrill.apk">本机下载 APK</a></div>
+            </div>
+          </div>
+        </article>
+
         <article class="card">
-          <h2>3. 安装到手机桌面（像原生 App 一样全屏打开）</h2>
+          <h2>使用步骤与排错</h2>
           <ol class="steps">
-            <li>用手机 <strong>相机 / 微信</strong> 扫描左侧二维码（微信里点右上角「在浏览器打开」）。</li>
-            <li><strong>iPhone (Safari)</strong>：点底部分享按钮 → <strong>添加到主屏幕</strong>；<strong>安卓 (Chrome/Edge)</strong>：点右上角菜单 → <strong>安装应用 / 添加到主屏幕</strong>。</li>
-            <li>以后每天只需双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong>，再点手机桌面「简卡」图标即可直接使用 <strong>AI 费曼精讲、问八股、语音判分</strong>，且刷题进度与电脑端实时互通！</li>
+            <li><strong>方式一（推荐 · 安装安卓 APK）</strong>：下载安装 <strong>CardDrill.apk</strong>，打开 App 点顶部 <strong>「连电脑」</strong>，填入左侧电脑地址与 6 位配对码即可永久配对。</li>
+            <li><strong>方式二（免安装浏览器版）</strong>：用手机系统浏览器 / Chrome 扫描或打开左侧配对地址即可直接使用。</li>
+            <li>以后每天只需双击电脑桌面的 <strong>「启动 CardDrill 手机联动」</strong>，再打开手机上的 <strong>「简卡」</strong> App 即可同步进度并使用本机 Gemini / Codex CLI！</li>
           </ol>
           <div class="tip">
-            <strong>扫码打不开？3 秒排查：</strong>① 确认手机和电脑连的是同一个 Wi-Fi（如果上方有多个网卡 IP，可点切换）；② 若在<strong>校园网</strong>下遇到 AP 隔离，直接用<strong>手机开热点给电脑连</strong>（刷新本页即切换热点 IP）；③ 若 Windows 防火墙拦截了 5177 端口，右键管理员运行 <code>scripts/allow-firewall-5177.bat</code> 一次放行即可。
+            <strong>连不上？3 秒排查：</strong>① 确认手机和电脑在同一 Wi-Fi（或手机开热点给电脑连，切网络后刷新本页即可更新 IP）；② 确认手机未开启全局 VPN 拦截局域网；③ 若 Windows 防火墙拦截了 5177 端口，右键管理员运行 <code>scripts/allow-firewall-5177.bat</code> 一次放行即可。
           </div>
         </article>
       </div>
@@ -169,12 +180,28 @@
   <script>
     let state = null;
     let selectedIdx = 0;
+    let lastQrUrl = '';
+    let lastApkUrl = '';
 
     function renderSelected() {
       if (!state || !state.urls.length) return;
       const item = state.urls[selectedIdx] || state.urls[0];
-      document.getElementById('qr-box').innerHTML = item.qrSvg;
+      if (item.url !== lastQrUrl) {
+        document.getElementById('qr-box').innerHTML = item.qrSvg;
+        lastQrUrl = item.url;
+      }
       document.getElementById('pair-url').textContent = item.url;
+      const apkCard = document.getElementById('apk-card');
+      if (state.hasApk && item.apkQrSvg) {
+        apkCard.style.display = 'flex';
+        if (item.apkUrl !== lastApkUrl) {
+          document.getElementById('apk-qr-box').innerHTML = item.apkQrSvg;
+          lastApkUrl = item.apkUrl;
+        }
+        document.getElementById('apk-url').textContent = item.apkUrl;
+      } else {
+        apkCard.style.display = 'none';
+      }
       document.getElementById('iface-list').innerHTML = state.urls.map((u, i) =>
         `<button type="button" class="iface-pill ${i === selectedIdx ? 'active' : ''}" data-idx="${i}">${u.iface} (${u.ip})</button>`
       ).join('');

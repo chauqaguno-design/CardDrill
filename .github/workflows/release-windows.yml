@@ -47,4 +47,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag CardDrill-Setup.exe --title "CardDrill $tag" --notes "CardDrill（简卡）Windows 一键安装包（Tauri 2 NSIS）。下载 CardDrill-Setup.exe 双击即可安装。" --latest
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag CardDrill-Setup.exe --clobber
+          } else {
+            gh release create $tag CardDrill-Setup.exe --title "CardDrill $tag" --notes "CardDrill（简卡）多端一键安装包：Windows 桌面版（CardDrill-Setup.exe）+ 安卓手机版（CardDrill.apk）。" --latest
+          }

@@ -10,10 +10,11 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 
 无需安装 Node.js、Python 或 Rust，下载后像普通软件一样双击安装，自动创建桌面快捷方式与开始菜单入口：
 
-| 平台 | 一键下载 | 安装包体积 | 运行内存 | 说明 |
-| :--- | :--- | :---: | :---: | :--- |
-| **Windows 10 / 11 (x64)** | **[下载最新版 CardDrill-Setup.exe](https://github.com/chauqaguno-design/CardDrill/releases/latest/download/CardDrill-Setup.exe)** | **~1.8 MB** | ~50 MB | Tauri 2 + NSIS 中文安装器，复用系统自带 WebView2 |
-| **全部历史版本** | **[GitHub Releases 列表](https://github.com/chauqaguno-design/CardDrill/releases)** | — | — | 查看更新日志与每次自动构建产物 |
+| 平台 | 一键下载 | 安装包体积 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **Windows 10 / 11 (x64)** | **[下载最新版 CardDrill-Setup.exe](https://github.com/chauqaguno-design/CardDrill/releases/latest/download/CardDrill-Setup.exe)** | **~2.1 MB** | Tauri 2 + NSIS 中文安装器，复用系统自带 WebView2 |
+| **Android 手机 App（APK）** | **[下载最新版 CardDrill.apk](https://github.com/chauqaguno-design/CardDrill/releases/latest/download/CardDrill.apk)** | **~4–6 MB** | Capacitor 原生壳，内置全部 288 题可彻底离线刷题；连电脑自动双向同步并支持 App 内一键直录语音发 Gemini 判分 |
+| **全部历史版本** | **[GitHub Releases 列表](https://github.com/chauqaguno-design/CardDrill/releases)** | — | 查看更新日志与双端自动构建产物 |
 
 > **如何接入本地 AI 考官（可选，不装也能 100% 离线键盘刷题）**：
 > - 推荐 **Gemini CLI**：在终端运行 `npm i -g @google/gemini-cli` 并完成一次登录，回到软件右上角 **「CLI / 导入 / 设置」** 选中 `gemini` 即可；
@@ -45,23 +46,24 @@ CardDrill 把 **八股基础（参考小林 coding `CS-Base` 知识体系提炼�
 
 ---
 
-## 内置 228 张精炼卡片一览（开箱即刷）
+## 内置 288 张精炼卡片一览（开箱即刷）
 
 全部卡片以纯 Markdown 保存在本地 `deck/cards/` 目录，**支持在软件内直接新建/编辑，也支持任意 Markdown / Obsidian 编辑器修改后点 `↻` 秒同步**。
 
 | 板块 | 分类模块 | 卡片数 | 核心追问链 (`链:`) 覆盖 |
 | :--- | :--- | ---: | :--- |
-| **📚 八股基础**（180 题） | `1.1 Java 基础与并发` | **28** | Java 基础与集合、HashMap、ConcurrentHashMap、锁与 synchronized、volatile/JMM、CAS/AQS、线程池与 ThreadLocal |
-| | `1.2 MySQL` | **28** | B+ 树与索引优化、MVCC 与事务隔离、锁机制与死锁、redo/undo/binlog 两阶段提交、Buffer Pool 与主从复制 |
-| | `1.3 Redis` | **26** | 数据结构与底层编码、单线程/多线程 IO、RDB/AOF 持久化、缓存一致性、穿透击穿雪崩与淘汰、主从哨兵 Cluster 与分布式锁 |
-| | `1.4 JVM` | **16** | 内存区域与对象布局、可达性分析与三色标记、CMS/G1/ZGC、类加载与双亲委派、OOM 与线上调优排查 |
-| | `1.5 计算机网络` | **24** | TCP 三次握手与四次挥手、可靠传输与拥塞控制、HTTP/1.1→2→3(QUIC)、HTTPS/TLS 握手、DNS 与输入 URL 全过程 |
-| | `1.6 操作系统` | **20** | 进程线程协程与调度、虚拟内存与 TLB/MESI、select/poll/epoll 与 Reactor、零拷贝/PageCache 与死锁 |
-| | `1.7 Spring 与消息队列` | **24** | IoC/AOP 与三级缓存循环依赖、事务传播与失效场景、自动装配、MQ 不丢失/幂等/顺序消息、Kafka 高吞吐与积压治理 |
-| | `1.8 分布式与系统设计` | **14** | CAP/BASE、Raft、雪花算法、一致性 Hash、分布式事务、限流熔断、秒杀/短链/延迟任务/大文件分片 |
+| **📚 八股基础**（240 题，覆盖小林 coding 完整高频大题） | `1.1 Java 基础与并发` | **38** | Java 基础与集合、ArrayList/CopyOnWrite、HashMap/红黑树、ConcurrentHashMap、线程状态/JMM/happens-before、锁升级/AQS、线程池/CompletableFuture/BlockingQueue/虚拟线程、动态代理与 NIO/Netty |
+| | `1.2 MySQL` | **34** | InnoDB vs MyISAM、B+ 树与自增主键、最左前缀/ICP/深分页、MVCC 与事务隔离、锁机制与死锁、redo/undo/binlog 两阶段提交、Buffer Pool、主从复制与分库分表 |
+| | `1.3 Redis` | **32** | 五种类型与 int/embstr/raw/listpack/跳表、单线程/多线程 IO、事务/Pipeline/Lua、RDB/AOF、过期删除与 LRU/LFU 淘汰、缓存一致性与穿透击穿雪崩、脑裂/哨兵/Cluster/HashTag 与 Redisson 分布式锁 |
+| | `1.4 JVM` | **22** | 运行时数据区 vs JMM、对象创建/TLAB/逃逸分析、四类引用、元空间与直接内存、Safepoint/晋升条件/GC 收集器（CMS/G1/ZGC）、类加载与 Full GC/OOM 排查 |
+| | `1.5 计算机网络` | **30** | TCP 三次握手/四次挥手/可靠传输/拥塞控制、HTTP/1.1→2→3(QUIC)、强缓存/协商缓存、Cookie/Session/JWT、HTTPS/TLS 握手、XSS/CSRF/SQL注入/SYN Flood、CDN/LVS/Nginx、IP/NAT/ARP 与 502/504/499 排障 |
+| | `1.6 操作系统` | **26** | 进程线程协程、虚拟内存/TLB/内存回收与 OOM Killer、互斥/自旋/信号量/条件变量、fork COW、硬/软中断与网卡收包、select/poll/epoll/Reactor、Buffered/Direct IO/mmap/零拷贝与死锁活锁饥饿 |
+| | `1.7 Spring 与消息队列` | **32** | IoC/Bean 生命周期/三级缓存/BeanFactory vs FactoryBean/扩展点、SpringMVC 流程、MyBatis 原理与缓存、事务传播与失效、Spring Boot/Cloud、Kafka 与 RocketMQ（CommitLog/半事务消息/本地消息表/积压与顺序幂等） |
+| | `1.8 分布式与系统设计` | **20** | CAP/BASE、Raft/ZAB(ZooKeeper)、雪花算法、一致性 Hash、TCC(空回滚/防悬挂)/Seata AT、限流熔断降级、RPC 框架设计、秒杀/短链/点赞计数/延迟任务/大文件分片/Feed 流、线上接口超时与 QPS 暴涨 10× 应急与微服务拆分 |
+| | `1.9 Linux 运维与 Docker 容器` | **6** | CPU 100% 五步定位、Load Average/free/Swap 瓶颈判断、ss/tcpdump/awk/sed 日志与网络排障、Docker Namespace/Cgroups/Overlay2、多阶段镜像瘦身与 K8s 核心架构 |
 | **💻 算法 LeetCode**（40 题） | 模板卡 + Hot 100 高频 | **40** | **4 张题型模板卡**（二分/滑窗/单调栈/背包）+ **36 道经典高频原题**（数组哈希、链表树图、DP 回溯、二分贪心堆栈） |
 | **🚀 项目深挖**（8 题） | `CutSieve` 示范项目 | **8** | Agent Harness、上下文帧卸载与压缩、FTS5 vs 向量取舍、FFmpeg 渲染验收、异步状态恢复（可直接按此格式扩展自己的简历项目） |
-| **合计** | **全库唯一 ID，0 重复** | **228** | 每张卡片均自带 **3–5 条原子得分点 + 精炼解析** |
+| **合计** | **全库唯一 ID，0 重复** | **288** | 每张卡片均自带 **3–5 条原子得分点 + 结构化「完整答案」（原理展开 + 对比表 + 面试追问点）** |
 
 ---
 
@@ -124,14 +126,17 @@ npm run dev
 # 启动电脑 ↔ 手机局域网联动服务并自动打开扫码控制台
 npm run mobile
 
-# 全量测试（40/40）与类型/生产构建
+# 全量测试（41/41）与类型/生产构建
 npm test
 npm run build
+
+# 同步前端到原生安卓 Capacitor 工程
+npx cap sync android
 
 # 若本机装有 Rust + MSVC，可直接构建本地 Windows 安装包（~2 MB）
 npm run tauri build -- --bundles nsis
 ```
 
-推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.5.0 && git push origin v0.5.0`），[release-windows.yml](.github/workflows/release-windows.yml) 会自动在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe`。从旧版升级时，桌面端会自动无损刷新未手动改动的内置八股题库，同时完整保留复习进度与自定义卡片。
+推送代码到 `main` 或打 `v*` Tag（如 `git tag v0.6.0 && git push origin v0.6.0`），[release-windows.yml](.github/workflows/release-windows.yml) 与 [release-android.yml](.github/workflows/release-android.yml) 会并行在云端完成单测、编译并发布最新版 `CardDrill-Setup.exe` 与 `CardDrill.apk`。从旧版升级时，桌面端会自动无损合并新增的 60 道小林核心八股大题，同时完整保留复习进度与自定义卡片。
 
 完整产品与算法设计细节见 [docs/DESIGN.md](docs/DESIGN.md)。

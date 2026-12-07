@@ -46,13 +46,13 @@ describe('Markdown card parsing',()=>{
     expect(cards[1].orderInFile).toBe(1)
     expect(bumpCardFreqInMarkdown(raw,'unknown')).toEqual({content:raw,bumped:false})
   })
-  it('ships all 228 study cards, eight nonempty skills, and an acyclic 180-card knowledge graph',async()=>{
+  it('ships all 288 study cards, eight nonempty skills, and an acyclic 240-card knowledge graph',async()=>{
     const { WebBridge }=await import('../../src/bridge')
     const snapshot=await new WebBridge().loadDeck()
     const cards=parseDeckFiles(snapshot.files)
-    expect(cards).toHaveLength(228)
-    expect(new Set(cards.map(c=>c.id)).size).toBe(228)
-    expect(cards.filter(c=>c.pillar==='bagu')).toHaveLength(180)
+    expect(cards).toHaveLength(288)
+    expect(new Set(cards.map(c=>c.id)).size).toBe(288)
+    expect(cards.filter(c=>c.pillar==='bagu')).toHaveLength(240)
     expect(cards.filter(c=>c.pillar==='leetcode')).toHaveLength(40)
     expect(cards.filter(c=>c.pillar==='project')).toHaveLength(8)
     expect(cards.filter(c=>c.isTemplate)).toHaveLength(4)

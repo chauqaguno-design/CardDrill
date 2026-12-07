@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { mergeProgressStores } from '../../src/core'
-import { createDefaultProgressStore } from '../../src/bridge'
+import { createDefaultProgressStore, normalizeRemoteBaseUrl, parsePairingInput } from '../../src/bridge'
 
-describe('PC ↔ Mobile progress merge', () => {
+describe('PC ↔ Mobile progress merge & pairing parser', () => {
+  it('normalizes bare LAN IP and extracts baseUrl + 6-digit token from full pairing URL', () => {
+    expect(normalizeRemoteBaseUrl('192.168.192.69')).toBe('http://192.168.192.69:5177')
+    expect(normalizeRemoteBaseUrl('http://192.168.192.69:5177/')).toBe('http://192.168.192.69:5177')
+    expect(parsePairingInput('http://192.168.192.69:5177/?token=984571')).toEqual({
+      baseUrl: 'http://192.168.192.69:5177',
+      token: '984571'
+    })
+    expect(parsePairingInput('984571')).toEqual({ token: '984571' })
+  })
   it('merges PC and mobile card reviews, notes, daily activity, and Q&A bank without losing either side', () => {
     const pc = createDefaultProgressStore()
     pc.updatedAt = '2026-12-07T02:00:00.000Z'

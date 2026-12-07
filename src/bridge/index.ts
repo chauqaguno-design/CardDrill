@@ -1,7 +1,7 @@
 import type { CliAvailability, CliProvider, DeckSnapshot, MarkdownFileEntry, PlatformBridge, ProgressStore, SkillId, ThinkingEffort } from '../core/types'
 import { mergeProgressStores } from '../core/progressMerge'
 const PROGRESS = 'carddrill_progress_v1', FILES = 'carddrill_custom_files_v1', SKILLS = 'carddrill_custom_skills_v1'
-const REMOTE_TOKEN_KEY = 'carddrill_remote_token_v1', REMOTE_DECK_CACHE = 'carddrill_remote_deck_cache_v1', DEVICE_PREFS_KEY = 'carddrill_device_prefs_v1'
+const REMOTE_TOKEN_KEY = 'carddrill_remote_token_v1', REMOTE_URL_KEY = 'carddrill_remote_url_v1', REMOTE_DECK_CACHE = 'carddrill_remote_deck_cache_v1', DEVICE_PREFS_KEY = 'carddrill_device_prefs_v1'
 const bundled = import.meta.glob('../../deck/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string,string>
 const skillIds: SkillId[] = ['interviewer-bagu','interviewer-algo','interviewer-project','distill-xiaolin','diagnose-forgetting','plan-daily','tutor-bagu','qa-assistant']
 const now = () => new Date().toISOString()
@@ -127,6 +127,50 @@ function captureUrlToken(): string {
   }
 }
 
+export function isNativeCapacitor(): boolean {
+  if (typeof window === 'undefined') return false
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+  return Boolean(cap?.isNativePlatform?.())
+}
+
+export function normalizeRemoteBaseUrl(raw: string): string {
+  const s = raw.trim()
+  if (!s) return ''
+  try {
+    const withProto = /^https?:\/\//i.test(s) ? s : `http://${s}`
+    const u = new URL(withProto)
+    if (!u.port && !/^https:/i.test(withProto)) u.port = '5177'
+    return u.origin
+  } catch {
+    return ''
+  }
+}
+
+export function parsePairingInput(raw: string): { baseUrl?: string; token?: string } {
+  const s = raw.trim()
+  if (!s) return {}
+  if (/^\d{6}$/.test(s)) return { token: s }
+  try {
+    const withProto = /^https?:\/\//i.test(s) ? s : `http://${s}`
+    const u = new URL(withProto)
+    if (!u.port && !/^https:/i.test(withProto)) u.port = '5177'
+    const token = u.searchParams.get('token')?.trim()
+    return { baseUrl: u.origin, ...(token && /^\d{6}$/.test(token) ? { token } : {}) }
+  } catch {
+    return {}
+  }
+}
+
+export function setRemoteBaseUrl(url: string) {
+  const clean = normalizeRemoteBaseUrl(url)
+  if (clean) localStorage.setItem(REMOTE_URL_KEY, clean)
+  else localStorage.removeItem(REMOTE_URL_KEY)
+}
+
+export function getRemoteBaseUrl(): string {
+  try { return localStorage.getItem(REMOTE_URL_KEY) ?? '' } catch { return '' }
+}
+
 export function setRemotePairingToken(token: string) {
   const clean = token.trim()
   if (clean) localStorage.setItem(REMOTE_TOKEN_KEY, clean)
@@ -138,14 +182,21 @@ export function getRemotePairingToken(): string {
 }
 
 /**
- * Mobile / LAN Companion Bridge: talks to PC `mobile-server.mjs` over `/api/*`,
- * keeping an offline localStorage cache and auto-merging progress upon reconnect.
+ * Mobile / LAN Companion Bridge (supports BOTH standalone Android Capacitor APK and LAN browser PWA).
+ * Works 100% offline with bundled 228 cards when PC is unreachable; auto-merges progress on reconnect.
  */
 export class RemoteBridge implements PlatformBridge {
   readonly isDesktop = false
   readonly isRemote = true
   online = false
   private fallback = new WebBridge()
+
+  private apiUrl(endpoint: string): string {
+    const base = getRemoteBaseUrl()
+    if (base) return `${base}${endpoint}`
+    if (isNativeCapacitor()) return '' // offline standalone mode until user pairs a PC IP
+    return endpoint
+  }
 
   private headers(): Record<string, string> {
     const t = getRemotePairingToken()
@@ -164,57 +215,69 @@ export class RemoteBridge implements PlatformBridge {
   }
 
   async loadDeck(): Promise<DeckSnapshot> {
-    try {
-      const res = await fetch('/api/deck', { headers: this.headers(), signal: AbortSignal.timeout(8000) })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const deck = await res.json() as DeckSnapshot
-      this.online = true
-      write(REMOTE_DECK_CACHE, deck)
-      return deck
-    } catch {
+    const url = this.apiUrl('/api/deck')
+    if (url) {
+      try {
+        const res = await fetch(url, { headers: this.headers(), signal: AbortSignal.timeout(6000) })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const deck = await res.json() as DeckSnapshot
+        this.online = true
+        write(REMOTE_DECK_CACHE, deck)
+        return deck
+      } catch {
+        this.online = false
+      }
+    } else {
       this.online = false
-      const cached = read<DeckSnapshot | null>(REMOTE_DECK_CACHE, null)
-      if (cached?.files?.length) return { ...cached, deckDirLabel: '离线缓存（连上电脑自动同步）' }
-      return this.fallback.loadDeck()
     }
+    const cached = read<DeckSnapshot | null>(REMOTE_DECK_CACHE, null)
+    if (cached?.files?.length) return { ...cached, deckDirLabel: '离线本地题库（连上电脑自动同步）' }
+    const bundledDeck = await this.fallback.loadDeck()
+    return { ...bundledDeck, deckDirLabel: isNativeCapacitor() ? '本机内置题库（可随时连电脑同步）' : bundledDeck.deckDirLabel }
   }
 
   async loadProgress(): Promise<ProgressStore> {
     const localCached = await this.fallback.loadProgress()
     const devicePrefs = this.readDevicePrefs()
-    try {
-      const res = await fetch('/api/progress', { headers: this.headers(), signal: AbortSignal.timeout(8000) })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json() as { progress: ProgressStore | null }
-      this.online = true
-      const remote = data.progress ? normalizeProgress(data.progress) : createDefaultProgressStore()
-      const hasLocalActivity = Object.keys(localCached.cards).length > 0 || (localCached.qaBank?.length ?? 0) > 0
-      const merged = hasLocalActivity ? mergeProgressStores(remote, localCached) : remote
-      const withDevicePrefs: ProgressStore = {
-        ...merged,
-        settings: { ...merged.settings, ...devicePrefs }
+    const url = this.apiUrl('/api/progress')
+    if (url) {
+      try {
+        const res = await fetch(url, { headers: this.headers(), signal: AbortSignal.timeout(6000) })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json() as { progress: ProgressStore | null }
+        this.online = true
+        const remote = data.progress ? normalizeProgress(data.progress) : createDefaultProgressStore()
+        const hasLocalActivity = Object.keys(localCached.cards).length > 0 || (localCached.qaBank?.length ?? 0) > 0
+        const merged = hasLocalActivity ? mergeProgressStores(remote, localCached) : remote
+        const withDevicePrefs: ProgressStore = {
+          ...merged,
+          settings: { ...merged.settings, ...devicePrefs }
+        }
+        write(PROGRESS, withDevicePrefs)
+        if (hasLocalActivity && merged.updatedAt > remote.updatedAt) {
+          void fetch(url, { method: 'PUT', headers: this.headers(), body: JSON.stringify(merged) }).catch(() => {})
+        }
+        return withDevicePrefs
+      } catch {
+        this.online = false
       }
-      write(PROGRESS, withDevicePrefs)
-      // If mobile accumulated offline reviews, immediately push merged state back to PC
-      if (hasLocalActivity && merged.updatedAt > remote.updatedAt) {
-        void fetch('/api/progress', { method: 'PUT', headers: this.headers(), body: JSON.stringify(merged) }).catch(() => {})
-      }
-      return withDevicePrefs
-    } catch {
+    } else {
       this.online = false
-      return { ...localCached, settings: { ...localCached.settings, ...devicePrefs } }
     }
+    return { ...localCached, settings: { ...localCached.settings, ...devicePrefs } }
   }
 
   async saveProgress(store: ProgressStore): Promise<void> {
     this.saveDevicePrefs(store.settings)
     write(PROGRESS, store)
+    const url = this.apiUrl('/api/progress')
+    if (!url) { this.online = false; return }
     try {
-      const res = await fetch('/api/progress', {
+      const res = await fetch(url, {
         method: 'PUT',
         headers: this.headers(),
         body: JSON.stringify(store),
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(6000)
       })
       this.online = res.ok
     } catch {
@@ -229,7 +292,10 @@ export class RemoteBridge implements PlatformBridge {
 
   async saveMarkdownFile(relativePath: string, content: string): Promise<void> {
     const path = safePath(relativePath)
-    const res = await fetch('/api/markdown', {
+    await this.fallback.saveMarkdownFile(path, content)
+    const url = this.apiUrl('/api/markdown')
+    if (!url) return
+    const res = await fetch(url, {
       method: 'POST',
       headers: this.headers(),
       body: JSON.stringify({ relativePath: path, content })
@@ -240,7 +306,10 @@ export class RemoteBridge implements PlatformBridge {
 
   async saveSkill(skillId: SkillId, content: string): Promise<void> {
     if (!skillIds.includes(skillId)) throw new Error('未知 Skill')
-    const res = await fetch('/api/skill', {
+    await this.fallback.saveSkill(skillId, content)
+    const url = this.apiUrl('/api/skill')
+    if (!url) return
+    const res = await fetch(url, {
       method: 'POST',
       headers: this.headers(),
       body: JSON.stringify({ skillId, content })
@@ -250,8 +319,13 @@ export class RemoteBridge implements PlatformBridge {
   }
 
   async checkCliStatus(): Promise<CliAvailability> {
+    const url = this.apiUrl('/api/info')
+    if (!url) {
+      this.online = false
+      return { gemini: false, codex: false, mode: 'lan-bridge' }
+    }
     try {
-      const res = await fetch('/api/info', { headers: this.headers(), signal: AbortSignal.timeout(5000) })
+      const res = await fetch(url, { headers: this.headers(), signal: AbortSignal.timeout(4500) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       this.online = true
@@ -268,8 +342,12 @@ export class RemoteBridge implements PlatformBridge {
     timeoutMs = 45000,
     options?: { audioBase64?: string; model?: string; thinking?: ThinkingEffort }
   ) {
+    const url = this.apiUrl('/api/cli/run')
+    if (!url) {
+      return { ok: false, raw: '', error: '当前处于纯离线模式：点击顶部「连电脑」填入电脑 IP 与配对码，即可使用电脑本机的 Gemini / Codex CLI。' }
+    }
     try {
-      const res = await fetch('/api/cli/run', {
+      const res = await fetch(url, {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify({
@@ -287,7 +365,7 @@ export class RemoteBridge implements PlatformBridge {
       return { ok: res.ok && result.ok === true, raw: typeof result.raw === 'string' ? result.raw : '', error: result.error }
     } catch {
       this.online = false
-      return { ok: false, raw: '', error: '未能连接电脑端联动服务：请先双击电脑桌面的「启动 CardDrill 手机联动」并确认在同一局域网。' }
+      return { ok: false, raw: '', error: '未能连接电脑端联动服务：请先双击电脑桌面的「启动 CardDrill 手机联动」并确认在同一 Wi-Fi / 热点下。' }
     }
   }
 
@@ -297,7 +375,7 @@ export class RemoteBridge implements PlatformBridge {
 export function getPlatformBridge(): PlatformBridge {
   if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return new TauriBridge()
   const token = captureUrlToken()
-  if (typeof window !== 'undefined' && (token || window.location.port === '5177')) {
+  if (typeof window !== 'undefined' && (isNativeCapacitor() || token || getRemoteBaseUrl() || window.location.port === '5177')) {
     return new RemoteBridge()
   }
   return new WebBridge()

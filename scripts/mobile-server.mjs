@@ -358,11 +358,27 @@ function shortDeviceName(ua = '') {
   return '移动设备'
 }
 
+function findBuiltApk() {
+  const candidates = [
+    path.join(os.homedir(), 'Downloads', 'CardDrill.apk'),
+    path.join(REPO_ROOT, 'public', 'CardDrill.apk'),
+    path.join(REPO_ROOT, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
+    path.join(REPO_ROOT, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'),
+  ]
+  return candidates.find((p) => fs.existsSync(p)) ?? null
+}
+
 function sendJson(res, status, obj) {
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
   res.end(JSON.stringify(obj))
+}
+
+function setCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CardDrill-Token')
 }
 
 export async function startMobileServer(opts = {}) {
@@ -388,13 +404,32 @@ export async function startMobileServer(opts = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    setCors(res)
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204
+      res.end()
+      return
+    }
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
     const pathname = url.pathname
 
     try {
+      // 0. Direct Android APK download over LAN (zero USB / zero WeChat rename!)
+      if (pathname === '/download/CardDrill.apk' && req.method === 'GET') {
+        const apk = findBuiltApk()
+        if (!apk) return sendJson(res, 404, { ok: false, error: '本机暂未找到 CardDrill.apk，请先从 GitHub Releases 下载放到 Downloads 目录' })
+        const stat = fs.statSync(apk)
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/vnd.android.package-archive')
+        res.setHeader('Content-Disposition', 'attachment; filename="CardDrill.apk"')
+        res.setHeader('Content-Length', String(stat.size))
+        fs.createReadStream(apk).pipe(res)
+        return
+      }
+
       // 1. Public health check
       if (pathname === '/api/health' && req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, app: 'CardDrill', version: '0.5.0', port })
+        return sendJson(res, 200, { ok: true, app: 'CardDrill', version: '0.6.0', port })
       }
 
       // 2. Local-only QR pairing console endpoints
@@ -402,10 +437,13 @@ export async function startMobileServer(opts = {}) {
         if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'Localhost only' })
         const [gemini, codex] = await Promise.all([probeCli('gemini'), probeCli('codex')])
         const addrs = listLanAddresses()
+        const apkPath = findBuiltApk()
         const urls = await Promise.all(addrs.map(async (a) => {
           const pairUrl = `http://${a.ip}:${port}/?token=${token}`
+          const apkUrl = `http://${a.ip}:${port}/download/CardDrill.apk`
           const qrSvg = await QRCode.toString(pairUrl, { type: 'svg', margin: 2, width: 240, color: { dark: '#0f172a', light: '#ffffff' } })
-          return { ...a, url: pairUrl, qrSvg }
+          const apkQrSvg = apkPath ? await QRCode.toString(apkUrl, { type: 'svg', margin: 2, width: 160, color: { dark: '#0f172a', light: '#ffffff' } }) : ''
+          return { ...a, url: pairUrl, apkUrl, qrSvg, apkQrSvg }
         }))
         const activeClients = [...clients.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen))
         return sendJson(res, 200, {
@@ -414,6 +452,7 @@ export async function startMobileServer(opts = {}) {
           port,
           deckDir,
           desktopExe,
+          hasApk: Boolean(apkPath),
           cli: { gemini, codex },
           urls,
           localUrl: `http://127.0.0.1:${port}/`,

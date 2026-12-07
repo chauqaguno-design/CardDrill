@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, provide, computed } from 'vue'
 import { cardDrillKey, useCardDrill } from './composables/useCardDrill'
+import { isNativeCapacitor } from './bridge'
 import TopBar from './components/TopBar.vue'
 import SidebarNav from './components/SidebarNav.vue'
 import CardQueue from './components/CardQueue.vue'
@@ -14,6 +15,7 @@ import MockInterviewView from './components/MockInterviewView.vue'
 import StatsView from './components/StatsView.vue'
 import ToolboxModal from './components/ToolboxModal.vue'
 import MobileBottomNav from './components/MobileBottomNav.vue'
+import MobileConnectSheet from './components/MobileConnectSheet.vue'
 import Icon from './components/Icon.vue'
 
 const d = useCardDrill()
@@ -42,14 +44,28 @@ function onVisible() {
     void d.syncNow(true)
   }
 }
+let removeBackListener: (() => void) | null = null
 onMounted(() => {
   void d.boot()
   window.addEventListener('keydown', key)
   document.addEventListener('visibilitychange', onVisible)
+  if (isNativeCapacitor()) {
+    void import('@capacitor/app').then(({ App: CapApp }) => {
+      void CapApp.addListener('backButton', ({ canGoBack }) => {
+        if (d.qaOpen) { d.closeQaDrawer(); return }
+        if (d.modal) { d.modal = null; return }
+        if (d.mobileConnectOpen || d.mobileMoreOpen || d.mobileNavOpen || d.mobileQueueOpen) { d.closeMobileOverlays(); return }
+        if (d.jumpStack.length) { d.returnFromJump(); return }
+        if (d.view !== 'review') { d.selectView('review'); return }
+        if (!canGoBack) void CapApp.minimizeApp()
+      }).then(handle => { removeBackListener = () => { void handle.remove() } })
+    }).catch(() => {})
+  }
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', key)
   document.removeEventListener('visibilitychange', onVisible)
+  removeBackListener?.()
 })
 </script>
 
@@ -78,6 +94,7 @@ onUnmounted(() => {
     <ToolboxModal />
     <QaDrawer />
     <MobileBottomNav />
+    <MobileConnectSheet />
     <div v-if="d.toast" class="toast" role="status">
       <span>{{ d.toast }}</span>
       <button v-if="d.toastCanUndo && d.lastUndo" class="toast-undo-btn" data-testid="undo-submit-btn" @click="d.undoLastSubmit()">

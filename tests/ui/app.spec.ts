@@ -130,16 +130,16 @@ describe('CardDrill 工作台',()=>{
   })
   it('isolates bagu chapters, LeetCode and projects into separate study queues and scoped counts',async()=>{
     const w=await mountApp()
-    // Default boots strictly into 八股基础 (180), never mixing LeetCode or CutSieve
-    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('八股基础 180')
+    // Default boots strictly into 八股基础 (240), never mixing LeetCode or CutSieve
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('八股基础 240')
     expect(w.findAll('.queue-card .queue-meta > span:first-child').every(s=>s.text().startsWith('后端-'))).toBe(true)
 
     // Clicking a single bagu chapter directly starts reciting that chapter in order
     await w.get('[data-bagu-chapter="1.2 MySQL"]').trigger('click')
     await nextTick()
-    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('1.2 MySQL 28')
+    expect(w.get('[data-testid="scoped-counts"]').text()).toContain('1.2 MySQL 34')
     const mysqlIds=w.findAll('.queue-card .queue-meta > span:first-child').map(s=>s.text())
-    expect(mysqlIds).toHaveLength(28)
+    expect(mysqlIds).toHaveLength(34)
     expect(mysqlIds.every(id=>id.startsWith('后端-MySQL-'))).toBe(true)
 
     // Clicking 算法 LeetCode isolates stats and queue to LeetCode only

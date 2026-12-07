@@ -39,34 +39,71 @@ function cancelRecording() {
   recording.value = false; recordSec.value = 0; audioLevel.value = 0
 }
 
-async function toggleRecording() {
+async function startVoiceNow() {
   recordError.value = ''
-  if (recording.value && micSession) {
-    if (recTicker) { clearInterval(recTicker); recTicker = undefined }
-    recording.value = false
-    try {
-      const wav = await micSession.stop()
-      micSession = null
-      audioLevel.value = 0
-      d.setRecordedAudio(wav)
-    } catch (e) {
-      micSession = null
-      recordError.value = String(e)
-    }
+  if (recording.value) return
+  if (!supportsDirectMic.value) {
+    d.aiMode = true
     return
   }
   try {
+    d.aiMode = true
     d.clearRecordedAudio()
     micSession = await startMicWavRecording(lvl => { audioLevel.value = lvl })
     recording.value = true
     recordSec.value = 0
     recTicker = setInterval(() => {
       recordSec.value++
-      if (recordSec.value >= 180) void toggleRecording() // auto-stop at 3 min (~5.7 MB WAV)
+      if (recordSec.value >= 180) void stopVoice(true) // auto-stop & auto-send at 3 min
     }, 1000)
   } catch (e) {
     recordError.value = String(e)
     cancelRecording()
+  }
+}
+
+async function stopVoice(autoSend = true) {
+  if (!recording.value || !micSession) return
+  if (recTicker) { clearInterval(recTicker); recTicker = undefined }
+  recording.value = false
+  try {
+    const wav = await micSession.stop()
+    micSession = null
+    audioLevel.value = 0
+    d.setRecordedAudio(wav)
+    if (autoSend) {
+      d.aiMode = true
+      await d.runJudge()
+    }
+  } catch (e) {
+    micSession = null
+    recordError.value = String(e)
+  }
+}
+
+async function toggleRecording() {
+  if (recording.value) await stopVoice(true)
+  else await startVoiceNow()
+}
+
+// Smooth mobile horizontal swipe navigation (left = next card, right = prev card)
+let touchStartX = 0
+let touchStartY = 0
+let touchBlocked = false
+function onTouchStart(e: TouchEvent) {
+  if (e.touches.length !== 1) return
+  const target = e.target as HTMLElement | null
+  touchBlocked = Boolean(target?.closest('input,textarea,select,pre,.md-table-wrap,audio'))
+  touchStartX = e.touches[0].clientX
+  touchStartY = e.touches[0].clientY
+}
+function onTouchEnd(e: TouchEvent) {
+  if (touchBlocked || e.changedTouches.length !== 1 || recording.value) return
+  const dx = e.changedTouches[0].clientX - touchStartX
+  const dy = e.changedTouches[0].clientY - touchStartY
+  if (Math.abs(dx) > 76 && Math.abs(dx) > Math.abs(dy) * 1.9) {
+    if (dx < 0) d.skip()
+    else if (d.currentIndex > 0) d.goTo(d.currentIndex - 1)
   }
 }
 
@@ -140,7 +177,11 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
 
 <template>
   <section class="review-stage">
-    <div v-if="card" class="review-inner">
+    <div v-if="card" class="review-inner" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
+      <!-- 移动端顶部 3px 极简进度细条 -->
+      <div class="mobile-thin-progress" aria-hidden="true">
+        <div :style="{ width: (Math.max(1, d.currentIndex + 1) / Math.max(1, d.roundCards.length) * 100) + '%' }" />
+      </div>
       <!-- 首次使用轻引导横幅（首题完成后或点「知道了」自动永久收起） -->
       <div v-if="d.showOnboarding" class="onboarding-bar" data-testid="onboarding-bar">
         <span class="onboarding-text">
@@ -320,28 +361,37 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
       </article>
 
       <div v-if="d.aiMode" class="answer-input panel">
-        <!-- 🎙 一键录音直喂 Gemini CLI（安全上下文直接麦克风；局域网 HTTP 手机端自动走系统录音转 16kHz WAV） -->
+        <!-- 🎙 App 内直接录音：停止后自动封装 16kHz WAV 并直接发送给 Gemini CLI 判分 -->
         <div class="voice-bar" data-testid="voice-bar">
-          <button v-if="supportsDirectMic" :class="['voice-rec-btn', { recording }]" :disabled="d.judging" data-testid="voice-record-btn" @click="toggleRecording">
-            <Icon :name="recording ? 'stop' : 'mic'" :size="14" />
-            {{ recording ? `停止录音 ${formatTime(recordSec)}` : (d.recordedAudio ? '重新录音' : '语音口述（直喂 Gemini CLI）') }}
-          </button>
+          <template v-if="supportsDirectMic">
+            <template v-if="recording">
+              <button class="voice-rec-btn recording" data-testid="voice-stop-send-btn" @click="stopVoice(true)">
+                <Icon name="send" :size="14" /> 停止并自动发送判分 ({{ formatTime(recordSec) }})
+              </button>
+              <button class="subtle-button" data-testid="voice-stop-only-btn" @click="stopVoice(false)">先回听</button>
+              <button class="text-button" @click="cancelRecording">取消</button>
+            </template>
+            <button v-else class="voice-rec-btn primary-soft-btn" :disabled="d.judging" data-testid="voice-record-btn" @click="startVoiceNow">
+              <Icon name="mic" :size="14" />
+              {{ d.recordedAudio ? '重新口述录音' : '一键语音口述（停即自动发送判分）' }}
+            </button>
+          </template>
           <label v-else class="file-button voice-rec-btn" data-testid="voice-capture-btn">
             <Icon name="mic" :size="14" />
-            {{ decodingAudio ? '音频转码中…' : (d.recordedAudio ? '重新系统录音' : '系统录音直喂 Gemini CLI') }}
+            {{ decodingAudio ? '音频转码中…' : (d.recordedAudio ? '重新录音' : '录音转 WAV 发给 Gemini') }}
             <input type="file" accept="audio/*" capture :disabled="d.judging || decodingAudio" @change="onAudioFileSelected" />
           </label>
           <div v-if="recording" class="voice-meter" aria-label="音量波形">
             <span class="rec-dot" />
             <div class="meter-track"><div class="meter-fill" :style="{ width: Math.max(8, audioLevel) + '%' }" /></div>
-            <small class="muted">16kHz WAV 录制中…</small>
+            <small class="muted">App 内直录 16kHz WAV…</small>
           </div>
           <div v-else-if="d.recordedAudio" class="voice-ready">
             <span class="pill stage-consolidate">已录 {{ d.recordedAudio.durationSec }}s · {{ d.recordedAudio.sizeKb }} KB WAV</span>
             <audio class="voice-audio" controls :src="d.recordedAudio.blobUrl" />
             <button class="text-button" @click="d.clearRecordedAudio()">清除录音</button>
           </div>
-          <small v-else class="muted">{{ supportsDirectMic ? '中英八股术语直接听懂，自动还原逐字稿 + 语速点评' : '点按钮调用手机系统录音并自动转 WAV 发给电脑端 Gemini（也可直接用手机键盘语音输入）' }}</small>
+          <small v-else class="muted">{{ supportsDirectMic ? 'App 内直接录音生成 WAV 并自动发送 Gemini 判分，自动回填逐字稿' : '提示：安装安卓 CardDrill.apk 即可在 App 内一键直接录音并自动发送' }}</small>
         </div>
         <p v-if="recordError" role="alert" class="error-message">{{ recordError }}</p>
 
@@ -486,9 +536,42 @@ function toggleTag(tag: typeof stuckTags[number]) { d.lcTags = d.lcTags.includes
           </div>
         </div>
       </article>
+      <!-- 移动端拇指区吸底操作栏（仅 <= 900px 展示，零重复操作，单手闭环刷卡） -->
+      <div class="mobile-review-dock" data-testid="mobile-review-dock">
+        <template v-if="recording">
+          <div class="dock-rec-info">
+            <span class="rec-dot" />
+            <b>{{ formatTime(recordSec) }}</b>
+            <div class="meter-track"><div class="meter-fill" :style="{ width: Math.max(10, audioLevel) + '%' }" /></div>
+          </div>
+          <button class="dock-btn-ghost" @click="cancelRecording">取消</button>
+          <button class="voice-rec-btn recording dock-btn-main" @click="stopVoice(true)">
+            <Icon name="send" :size="15" /> 停止并发送判分
+          </button>
+        </template>
+        <template v-else-if="!d.showRubric">
+          <button class="dock-btn-ghost" :disabled="d.tutorLoading" @click="d.runTutor()">
+            <Icon name="graduation" :size="15" /> 精讲
+          </button>
+          <button class="dock-btn-ghost" :disabled="d.judging" @click="startVoiceNow">
+            <Icon name="mic" :size="15" /> 口述
+          </button>
+          <button class="primary dock-btn-main" @click="d.showRubric = true">
+            我已答完 · 核对得分点
+          </button>
+        </template>
+        <template v-else>
+          <div class="dock-score-mini">
+            <b>{{ rawScore }}/{{ card.rubric.length }}</b>
+            <small :class="'text-' + d.preview?.statusAfter">{{ d.preview ? statusLabels[d.preview.statusAfter] : '' }}</small>
+          </div>
+          <button class="dock-btn-ghost" @click="d.allHit">全中</button>
+          <button class="primary dock-btn-main" @click="d.submit">
+            提交 · 下一题
+          </button>
+        </template>
+      </div>
     </div>
-
-    <!-- 队列结束后的自然闭环：支持返回原题栈 或 自动衔接今日计划下一任务块 -->
     <div v-else class="empty-state" data-testid="round-complete">
       <span class="empty-icon"><Icon name="check" :size="24" /></span>
       <h2>{{ d.jumpStack.length ? '关联题已完成' : d.roundCards.length ? '本轮练习结束' : '暂无复习题目' }}</h2>

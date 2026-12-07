@@ -16,17 +16,29 @@ async function refresh() {
       </button>
       <div class="brand">
         <span class="brand-mark"><Icon name="brand" :size="16" /></span>
-        CardDrill <span class="brand-cn">· 简卡</span>
+        <span class="brand-text">CardDrill <span class="brand-cn">· 简卡</span></span>
       </div>
+      <button class="mobile-scope-btn" @click="d.mobileNavOpen = true; d.mobileQueueOpen = false">
+        <span>{{ d.scopeLabel }}</span>
+        <Icon name="chevron-down" :size="12" />
+      </button>
       <button
         v-if="d.isRemote"
         :class="['remote-pill', d.remoteOnline ? 'is-online' : 'is-offline']"
         data-testid="remote-sync-pill"
-        :title="d.remoteOnline ? '已连接电脑实时同步（点击立即同步）' : '当前离线缓存模式（点击尝试重连电脑）'"
-        @click="refresh"
+        :title="d.remoteOnline ? '已连接电脑实时同步（点击管理连接）' : '点击连接电脑同步与 AI CLI'"
+        @click="d.mobileConnectOpen = true"
       >
         <Icon name="wifi" :size="12" />
-        <span>{{ d.syncing ? '同步中…' : (d.remoteOnline ? '已连电脑' : '离线缓存') }}</span>
+        <span>{{ d.syncing ? '同步中' : (d.remoteOnline ? '已连电脑' : '连电脑') }}</span>
+      </button>
+      <button
+        v-if="['review', 'queue', 'wrong'].includes(d.view) && d.roundCards.length"
+        class="mobile-queue-chip"
+        data-testid="mobile-queue-btn"
+        @click="d.mobileQueueOpen = !d.mobileQueueOpen; d.mobileNavOpen = false"
+      >
+        {{ Math.min(d.currentIndex + 1, d.roundCards.length) }}/{{ d.roundCards.length }}
       </button>
       <div class="top-counts" data-testid="scoped-counts">
         <span :class="['scope-chip', d.pillar ? 'pillar-' + d.pillar : '']" :title="'当前统计范围：' + d.scopeLabel">
@@ -64,14 +76,6 @@ async function refresh() {
         </button>
         <button :class="['pillar-pill', 'pillar-project', { selected: d.pillar === 'project' }]" data-quick-pillar="project" @click="d.selectGroup('project')">
           <Icon name="rocket" :size="12" /> 项目 <b>{{ d.pillarTotals.project }}</b>
-        </button>
-        <button
-          v-if="['review', 'queue', 'wrong'].includes(d.view) && d.roundCards.length"
-          class="pillar-pill mobile-queue-pill"
-          data-testid="mobile-queue-btn"
-          @click="d.mobileQueueOpen = !d.mobileQueueOpen; d.mobileNavOpen = false"
-        >
-          <Icon name="layers" :size="12" /> 题单 {{ Math.min(d.currentIndex + 1, d.roundCards.length) }}/{{ d.roundCards.length }}
         </button>
       </div>
       <span class="sync-label">

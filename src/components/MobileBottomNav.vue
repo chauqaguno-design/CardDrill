@@ -39,7 +39,11 @@ const moreViews: { id: View; icon: IconName; label: string; badge?: () => number
           </button>
           <button class="mobile-more-tile" @click="d.closeMobileOverlays(); d.openToolbox('settings')">
             <Icon name="sliders" :size="18" />
-            <span>CLI / 模型 / 同步</span>
+            <span>模型与设置</span>
+          </button>
+          <button v-if="d.isRemote" class="mobile-more-tile" @click="d.closeMobileOverlays(); d.mobileConnectOpen = true">
+            <Icon name="wifi" :size="18" />
+            <span>{{ d.remoteOnline ? '电脑已连接' : '连接电脑同步' }}</span>
           </button>
         </div>
 

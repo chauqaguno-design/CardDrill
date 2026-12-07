@@ -13,7 +13,7 @@ import {
   buildCramCards, buildMockInterviewRound, computeWeightedScore,
   DEFAULT_DAILY_QUOTAS, buildDailyPlan, getLearningStage, isCardReviewedToday, resolveKnowledgeLinks
 } from '../core'
-import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson, RemoteBridge, getRemotePairingToken, setRemotePairingToken } from '../bridge'
+import { getPlatformBridge, createDefaultProgressStore, exportBackupJson, importBackupJson, RemoteBridge, getRemotePairingToken, setRemotePairingToken, getRemoteBaseUrl, setRemoteBaseUrl, parsePairingInput } from '../bridge'
 import { localDay, pillarLabels } from './uiLabels'
 
 export type View = 'plan' | 'qa' | 'review' | 'all' | 'queue' | 'wrong' | 'cram' | 'mock' | 'stats'
@@ -108,8 +108,10 @@ export function useCardDrill() {
   const mobileNavOpen = ref(false)
   const mobileQueueOpen = ref(false)
   const mobileMoreOpen = ref(false)
+  const mobileConnectOpen = ref(false)
   const isRemote = bridge instanceof RemoteBridge
   const remoteOnline = ref(false)
+  const remoteBaseUrl = ref(getRemoteBaseUrl())
   const remoteToken = ref(getRemotePairingToken())
   const syncing = ref(false)
   const mockResults = ref<{ card: Card; marks: RubricMark[]; lcAc: LeetCodeAcMode; lcMinutes?: number; stuckTags: StuckTag[]; score: ReturnType<typeof computeWeightedScore>; followUpAnswer?: string }[]>([])
@@ -129,6 +131,7 @@ export function useCardDrill() {
     mobileNavOpen.value = false
     mobileQueueOpen.value = false
     mobileMoreOpen.value = false
+    mobileConnectOpen.value = false
   }
   function persist() {
     store.value.updatedAt = new Date().toISOString()
@@ -616,6 +619,27 @@ export function useCardDrill() {
     remoteToken.value = getRemotePairingToken()
     await syncNow(false)
   }
+  async function connectToPc(rawUrl: string, rawToken: string): Promise<{ ok: boolean; message: string }> {
+    const parsed = parsePairingInput(rawUrl)
+    const nextUrl = parsed.baseUrl ?? rawUrl.trim()
+    const nextToken = (rawToken.trim() || parsed.token || '').trim()
+    if (nextUrl) setRemoteBaseUrl(nextUrl)
+    if (nextToken) setRemotePairingToken(nextToken)
+    remoteBaseUrl.value = getRemoteBaseUrl()
+    remoteToken.value = getRemotePairingToken()
+    await syncNow(true)
+    if (remoteOnline.value) {
+      notify('已连接电脑并完成双向同步')
+      return { ok: true, message: `已连接 ${remoteBaseUrl.value || '电脑端'} 并完成双向同步（共 ${cards.value.length} 题）` }
+    }
+    return { ok: false, message: '未连接到电脑服务：请确认电脑已启动「CardDrill 手机联动」、地址与 6 位配对码正确且处于同一 Wi-Fi / 热点。' }
+  }
+  function disconnectPc() {
+    setRemoteBaseUrl('')
+    remoteBaseUrl.value = ''
+    remoteOnline.value = false
+    notify('已切换为独立离线模式')
+  }
   async function boot() {
     loading.value = true
     try {
@@ -992,9 +1016,9 @@ export function useCardDrill() {
     showOnboarding, preview, cramCards, diagnosis, diagnosing, diagnosisError, adaptingPlan, planError, pingBusy, pingResult,
     tutorOpen, tutorLoading, tutorLesson, tutorError, tutorCheckOpen,
     qaOpen, qaQuestion, qaUseActiveCard, qaBusy, qaError, qaActiveEntry, qaBank, qaRetrievedPreview,
-    mobileNavOpen, mobileQueueOpen, mobileMoreOpen, isRemote, remoteOnline, remoteToken, syncing,
+    mobileNavOpen, mobileQueueOpen, mobileMoreOpen, mobileConnectOpen, isRemote, remoteOnline, remoteBaseUrl, remoteToken, syncing,
     mockResults, mockActive, mockFinished, mockSaved, mockStartedAt, followUpAnswer,
-    notify, persist, progressFor, stageFor, dismissOnboarding, boot, refresh, syncNow, updateRemoteToken, closeMobileOverlays, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
+    notify, persist, progressFor, stageFor, dismissOnboarding, boot, refresh, syncNow, updateRemoteToken, connectToPc, disconnectPc, closeMobileOverlays, clearFilters, selectView, selectGroup, practiceFiltered, setFilter, startRound,
     practice, jumpToCard, returnFromJump, priorityRound, goTo, toggleMark, allHit, skip, submit, undoLastSubmit, setTheme, zoom, setCliModel, setCliThinking,
     setRecordedAudio, clearRecordedAudio, toggleStar, setCardNote, testCliConnection, runTutor, closeTutor, applyTutorMnemonic,
     openQaDrawer, closeQaDrawer, askQaQuestion, convertQaToFlashcard, deleteQaEntry, runJudge, addFollowUp, distill,
